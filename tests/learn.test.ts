@@ -57,3 +57,46 @@ describe('imitation learning', () => {
     expect(() => new ImitationTrainer([{ input: [], action: 0 }], hidden)).toThrow(/hidden/);
   });
 });
+
+describe('spiegazione della scelta (gradiente × input)', () => {
+  it('rete a strati: coincide con la derivata numerica', async () => {
+    const { explain } = await import('../src/agent/explain.ts');
+    const { forward } = await import('../src/nn/network.ts');
+    const net = createNetwork(brainShape(CLASSIC_CONFIG), new Rng(30));
+    const input = Array.from({ length: 35 }, (_, i) => ((i * 37) % 11) / 10 - 0.5);
+    const result = forward(net, input);
+    const contributions = explain({ kind: 'mlp', network: net, forward: result }, 2);
+    const eps = 1e-6;
+    for (const c of contributions.slice(0, 5)) {
+      const plus = [...input];
+      plus[c.input]! += eps;
+      const minus = [...input];
+      minus[c.input]! -= eps;
+      const numeric = (forward(net, plus).output[2]! - forward(net, minus).output[2]!) / (2 * eps);
+      expect(c.value).toBeCloseTo(numeric * input[c.input]!, 6);
+    }
+  });
+
+  it('grafo NEAT: coincide con la derivata numerica', async () => {
+    const { explain } = await import('../src/agent/explain.ts');
+    const { InnovationTracker, minimalGenome, mutate, NEAT } = await import('../src/neat/genome.ts');
+    const { NeatBrain } = await import('../src/neat/network.ts');
+    const tracker = new InnovationTracker(35, 5);
+    const genome = minimalGenome(35, 5, tracker, new Rng(31));
+    const rng = new Rng(32);
+    for (let i = 0; i < 30; i += 1) mutate(genome, tracker, rng, { ...NEAT, ADD_NODE_PROB: 0.4 });
+    const input = Float64Array.from({ length: 35 }, (_, i) => ((i * 13) % 7) / 7 - 0.4);
+    const decide = (x: Float64Array) => new NeatBrain(genome, CLASSIC_CONFIG).think(x);
+    const decision = decide(input);
+    const contributions = explain(decision.trace, decision.actionIndex);
+    const eps = 1e-6;
+    for (const c of contributions.slice(0, 5)) {
+      const plus = input.slice();
+      plus[c.input]! += eps;
+      const minus = input.slice();
+      minus[c.input]! -= eps;
+      const numeric = (decide(plus).outputs[decision.actionIndex]! - decide(minus).outputs[decision.actionIndex]!) / (2 * eps);
+      expect(c.value).toBeCloseTo(numeric * input[c.input]!, 6);
+    }
+  });
+});

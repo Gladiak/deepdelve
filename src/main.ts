@@ -23,6 +23,7 @@ import { computeFitness } from './evo/fitness.ts';
 import type { GenerationStats } from './evo/population.ts';
 import { encode } from './nn/network.ts';
 import { loadBrain } from './sim/brainFile.ts';
+import { genomeName } from './sim/catalog.ts';
 import { episodeStats, Match } from './sim/evaluate.ts';
 import { toGenomeFile, type GenomeMeta } from './sim/genomeFile.ts';
 import type { Algorithm, TopGenome, WorkerRequest, WorkerResponse } from './sim/protocol.ts';
@@ -123,20 +124,9 @@ function championBrain(champion: Champion): Brain {
  */
 const BUNDLED_FILES = import.meta.glob<unknown>('../genomes/*.json', { eager: true, import: 'default' });
 
-const BUNDLED_NAMES: Record<string, string> = {
-  'alpha-champion': 'Campione alpha (rete a strati)',
-  'deep-champion': 'Campione profondo (rete a strati)',
-  'classic-rays': 'Rete a strati, vista a raggi',
-  'classic-neat': 'NEAT',
-  'classic-student': 'Allievo del campione alpha (imitation)',
-  'deep-neat': 'NEAT',
-  'deep-student': 'Allievo del campione profondo (imitation)',
-};
-
 const BUNDLED: Champion[] = Object.entries(BUNDLED_FILES)
   .map(([path, data]) => {
-    const id = path.replace(/^.*\//, '').replace(/\.json$/, '');
-    return championFrom(BUNDLED_NAMES[id] ?? id, data);
+    return championFrom(genomeName(path), data);
   })
   .sort((a, b) => (a.name < b.name ? -1 : 1));
 

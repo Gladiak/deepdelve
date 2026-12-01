@@ -28,7 +28,7 @@ Obiettivi concreti:
 | Linguaggio | TypeScript (strict) |
 | Build / dev server | Vite |
 | Test | Vitest |
-| Rendering | Canvas 2D |
+| Rendering | **terminale** (default, `npm start`): ANSI a 24/256 colori e charset CP437 di nodeDwarves; Canvas 2D nel browser (`npm run web`) |
 | Simulazione veloce | Web Worker (modalità "turbo" senza rendering) e script Node 24 (`npm run train`, TypeScript eseguito senza build) |
 | Casualità | RNG con seed **mulberry32**: **ogni run deve essere riproducibile** |
 | Numeri | `Float64Array` per pesi e genoma (il gradient check in Float32 non regge le tolleranze) |
@@ -237,6 +237,10 @@ Una mutazione più fine conserva meglio i comportamenti già trovati; più mappe
 
 ## 6. Visualizzazione
 
+Deep Delve si gioca di default **nel terminale** (`src/tui/`), come nodeDwarves: stessa code page 437 (`☻ · ░ ▓ █ ♦ φ ≈ ▒`), stesse cornici `╔═╦…╦═╗ / ║░║`, colori ANSI a 24 bit con ripiego sulla palette a 256. Le tre modalità e i tasti sono gli stessi del browser; l'evoluzione gira in un `worker_thread` con lo stesso codice del Web Worker (`sim/evolutionHost.ts`). Il pannello del cervello nel terminale non disegna il grafo: mostra le uscite, lo strato nascosto a colori e il **perché** della scelta, cioè gli input con il contributo più alto (gradiente × input, `agent/explain.ts`). Il layout si adatta alla finestra: cornice da 132×34, celle larghe 2 caratteri da 120 colonne, 1 carattere per cella sotto.
+
+Il browser (`npm run web`) resta la vista più ricca, con il grafo completo della rete e il grafico della fitness.
+
 Un selettore in alto sceglie lo **scenario** (classico o profondo, §3.5): evoluzione, campione e gioco usano le sue regole. La pagina ha tre modalità:
 - **Evoluzione:** il Worker evolve la popolazione; la vista rigioca i 10 migliori dell'ultima generazione sulla prima delle sue mappe. Con "Continua da sola" la generazione successiva parte quando la replica finisce
 - **Campione:** un genoma caricato da JSON (di default il campione dello scenario) su una mappa scelta per seed, affiancato ai 3 migliori dell'evoluzione in corso. Con **Stessa miniera** giocano tutti insieme (arena, cappucci colorati) e si contendono l'oro
@@ -288,7 +292,8 @@ evolutionMine/
 │   │   └── world.ts           # stato + applicazione delle azioni
 │   ├── agent/
 │   │   ├── sensors.ts         # world → vettore di input
-│   │   └── brain.ts           # interfaccia Brain, rete a strati con memoria
+│   │   ├── brain.ts           # interfaccia Brain, rete a strati con memoria
+│   │   └── explain.ts         # perché ha scelto: gradiente × input
 │   ├── learn/
 │   │   └── imitation.ts       # imitation learning: cloning, DAgger, addestramento a mini-batch
 │   ├── neat/
@@ -307,7 +312,14 @@ evolutionMine/
 │   │   ├── analysis.ts        # misure di comportamento ("va verso l'oro?")
 │   │   ├── genomeFile.ts      # formato JSON dei genomi
 │   │   ├── protocol.ts        # messaggi pagina ↔ Worker
+│   │   ├── evolutionHost.ts   # evoluzione in background, condivisa da browser e terminale
 │   │   └── worker.ts          # evoluzione e turbo
+│   ├── tui/                   # interfaccia da terminale (default)
+│   │   ├── main.ts            # avvio e opzioni (npm start)
+│   │   ├── app.ts             # modalità, tasti, pannelli
+│   │   ├── mine.ts            # la miniera nel charset di nodeDwarves
+│   │   ├── screen.ts          # griglia di celle → ANSI, cornici
+│   │   └── evolveWorker.ts    # evoluzione in un worker_thread
 │   ├── ui/
 │   │   ├── canvas.ts
 │   │   ├── mineView.ts
