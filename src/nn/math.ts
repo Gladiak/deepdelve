@@ -72,11 +72,21 @@ export function set(m: Matrix, r: number, c: number, value: number): void {
  */
 export function matVec(m: Matrix, x: Vector): Vector {
   assertLength(x, m.cols, 'matVec');
+  // The dwarf's inputs are mostly zeros (one-hot neighbours, senses not yet
+  // bought), so only the columns with x[c] ≠ 0 are summed. The result is the
+  // same to the last bit: a skipped term is w·0 = ±0, and adding ±0 never
+  // changes a sum that starts at +0 (it can't become −0). The order of the
+  // terms that remain is unchanged.
+  const active: number[] = [];
+  for (let c = 0; c < m.cols; c += 1) {
+    if ((x[c] as number) !== 0) active.push(c);
+  }
   const y = vector(m.rows);
   for (let r = 0; r < m.rows; r += 1) {
     let sum = 0;
     const rowStart = r * m.cols;
-    for (let c = 0; c < m.cols; c += 1) {
+    for (let k = 0; k < active.length; k += 1) {
+      const c = active[k] as number;
       sum += (m.data[rowStart + c] as number) * (x[c] as number);
     }
     y[r] = sum;

@@ -108,12 +108,13 @@ export function forward(net: Network, input: ArrayLike<number>): ForwardResult {
   const preActivations: Vector[] = [];
 
   for (const layer of net.layers) {
-    const f = getActivation(layer.activation);
+    const apply = getActivation(layer.activation).apply;
     const z = matVec(layer.weights, a); // W · a
+    a = new Float64Array(z.length);
     for (let i = 0; i < z.length; i += 1) {
       z[i] = (z[i] as number) + (layer.biases[i] as number); // + b
+      a[i] = apply(z[i] as number); // f(z)
     }
-    a = z.map((zi) => f.apply(zi)); // f(z)
     preActivations.push(z);
     activations.push(a);
   }

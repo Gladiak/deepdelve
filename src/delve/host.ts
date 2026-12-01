@@ -6,6 +6,13 @@
  * computer (with turbo, as fast as possible). After each generation it sends
  * the screen a "view" of the clan; it saves every so often and when something
  * important happens (purchases, descents, lessons).
+ *
+ * With `workers` > 0 the games of each generation are played by a worker
+ * pool (DESIGN.md §11.15). The generation is then asynchronous, and the
+ * screen's requests that change the clan (purchases, descent, lessons,
+ * saving) wait in a queue until it is over: the clan only changes between
+ * generations, as without the pool. Pause and turbo only touch the pace and
+ * are applied at once.
  */
 
 import { averageOutcomes, Clan, memberName, OUTCOME_WINDOW, type LevelStart, type Outcomes, type ChronicleEvent, type Demo, type ExamResult, type Gate, type HistoryPoint } from './clan.ts';
@@ -13,9 +20,10 @@ import { hiddenOf } from './grow.ts';
 import { forgetKnowledge, knowledgePath, loadClan, loadKnowledge, saveClan, saveKnowledge } from './save.ts';
 import { COUNCIL, councilTurn, emptyKnowledge, estimates, experienceLine, type Context, type Knowledge } from './council.ts';
 import { price, SHOP, shopItem, type ItemId, type Upgrades } from './shop.ts';
+import { WorkerPool } from './pool.ts';
 
 export type HostRequest =
-  | { readonly type: 'start'; readonly savePath: string; readonly seed: number; readonly fresh: boolean; readonly forget?: boolean }
+  | { readonly type: 'start'; readonly savePath: string; readonly seed: number; readonly fresh: boolean; readonly forget?: boolean; readonly workers?: number }
   | { readonly type: 'pause'; readonly paused: boolean }
   | { readonly type: 'turbo'; readonly on: boolean }
   | { readonly type: 'buy'; readonly id: ItemId }
@@ -23,7 +31,9 @@ export type HostRequest =
   | { readonly type: 'auto'; readonly on: boolean }
   | { readonly type: 'autoShop'; readonly on: boolean }
   | { readonly type: 'lesson'; readonly demos: Demo[] }
-  | { readonly type: 'save' };
+  | { readonly type: 'save' }
+  /** Stops the generations and the worker pool (the tests; the game just exits). */
+  | { readonly type: 'stop' };
 
 export interface ClanView {
   readonly seed: number;
@@ -128,6 +138,10 @@ export function createDelveHost(post: (message: HostResponse) => void): (message
   let gensDone = 0;
   let rateStart = Date.now();
   let gensPerSecond = 0;
+  let pool: WorkerPool | null = null;
+  /** A generation is waiting for the pool: requests that change the clan wait in `queued`. */
+  let busy = false;
+  const queued: HostRequest[] = [];
 
   let lastView = 0;
   /** With turbo there are many generations: the view is sent at most 10 times per second. */
@@ -152,12 +166,24 @@ export function createDelveHost(post: (message: HostResponse) => void): (message
     timer = setTimeout(loop, delay);
   };
 
-  function loop(): void {
+  async function loop(): Promise<void> {
     timer = null;
-    if (!clan || paused) return;
+    if (!clan || paused || busy) return;
+    busy = true;
+    try {
+      await generation(clan);
+    } finally {
+      busy = false;
+      // what the screen asked for during the generation, in order, as if it had arrived just after it
+      while (queued.length > 0) handle(queued.shift()!);
+    }
+  }
+
+  async function generation(clan: Clan): Promise<void> {
     const t0 = Date.now();
     try {
-      clan.step();
+      if (pool) await clan.stepWith(pool);
+      else clan.step();
     } catch (error) {
       post({ type: 'error', message: error instanceof Error ? error.message : String(error) });
       return;
@@ -190,7 +216,7 @@ export function createDelveHost(post: (message: HostResponse) => void): (message
     schedule(turbo ? 0 : Math.max(0, 1000 / PACE - spent));
   }
 
-  return (message) => {
+  function handle(message: HostRequest): void {
     switch (message.type) {
       case 'start': {
         savePath = message.savePath;
@@ -217,6 +243,7 @@ export function createDelveHost(post: (message: HostResponse) => void): (message
             loaded.event('info', `The clan resumes work: generation ${loaded.generation}, level ${loaded.frontier}.`);
           }
           clan.event('info', experienceLine(knowledge, !loaded));
+          if (message.workers && message.workers > 0 && !pool) pool = new WorkerPool(message.workers);
           lastSave = clan.generation;
           save();
           sendView();
@@ -286,7 +313,19 @@ export function createDelveHost(post: (message: HostResponse) => void): (message
         save();
         post({ type: 'saved', path: savePath });
         break;
+      case 'stop':
+        paused = true;
+        if (timer) clearTimeout(timer);
+        timer = null;
+        void pool?.close();
+        pool = null;
+        break;
     }
+  }
+
+  return (message) => {
+    if (busy && message.type !== 'pause' && message.type !== 'turbo') queued.push(message);
+    else handle(message);
   };
 }
 

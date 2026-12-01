@@ -4,6 +4,7 @@
  *   npm start                          the infinite mine (the clan resumes from saves/clan.json)
  *   npm start -- --new --seed 7        a new clan (its council keeps the experience)
  *   npm start -- --new --forget        everything from scratch, council included
+ *   npm start -- --workers 4           the clan's games on 4 worker threads (0: one thread)
  *   npm start -- --lab                 the lab: Classic and Deep scenarios, evolution, champions
  *   npm start -- --lab --scenario deep --mode champion
  *   npm start -- --snapshot            a single screen, no keyboard
@@ -12,6 +13,7 @@
 import { parseArgs } from 'node:util';
 import { SCENARIOS, type ScenarioId } from '../config.ts';
 import { DEFAULT_SAVE, loadClan } from '../delve/save.ts';
+import { defaultWorkers } from '../delve/pool.ts';
 import { TerminalApp, type Mode } from './app.ts';
 import { DelveApp } from './delveApp.ts';
 import { detectColorMode, type ColorMode } from './screen.ts';
@@ -22,6 +24,7 @@ const { values } = parseArgs({
     save: { type: 'string', default: DEFAULT_SAVE },
     new: { type: 'boolean', default: false },
     forget: { type: 'boolean', default: false },
+    workers: { type: 'string' },
     scenario: { type: 'string', default: 'classic' },
     mode: { type: 'string', default: 'evolve' },
     algo: { type: 'string', default: 'mlp' },
@@ -48,6 +51,8 @@ if (values.help) {
   --new [--seed N]            a new clan (overwrites the save)
   --forget                    the council forgets its experience (kept as knowledge.json.bak)
                               --new --forget starts everything from scratch
+  --workers N                 threads that play the clan's games (default ${defaultWorkers()},
+                              every core but one; 0 = all in the clan's thread)
 
   The lab (--lab)
   --scenario classic|deep     starting scenario (default classic)
@@ -70,7 +75,9 @@ const width = Number(values.width);
 const height = Number(values.height);
 
 if (!values.lab) {
-  const app = new DelveApp({ savePath: values.save, seed: Number(values.seed), fresh: values.new, forget: values.forget, colorMode });
+  const workers = values.workers === undefined ? defaultWorkers() : Number(values.workers);
+  if (!Number.isInteger(workers) || workers < 0) throw new Error(`--workers must be 0 or more, not ${values.workers}`);
+  const app = new DelveApp({ savePath: values.save, seed: Number(values.seed), fresh: values.new, forget: values.forget, workers, colorMode });
   if (values.snapshot) {
     // the snapshot shows the saved clan, if there is one (with --new a new one)
     const saved = values.new ? null : loadClan(values.save);

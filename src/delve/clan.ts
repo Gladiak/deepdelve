@@ -26,9 +26,10 @@ import { addHiddenLayer, addHiddenNeurons, delveShape, geneScales, hiddenOf, lay
 import { DELVE_INPUTS, DELVE_LABELS } from './senses.ts';
 import { generateLevel, MECHANIC_FROM, type Level, type VariantKind } from './levels.ts';
 import { childName, dwarfName, founderLineage } from './names.ts';
-import { delveBrain, DelveRun, type RunResult } from './run.ts';
+import type { RunResult } from './run.ts';
+import { LocalEvaluator, playGame, type AsyncEvaluator, type BatchOutcomes, type Evaluator, type LevelKey, type PlayBatch, type PlayContext } from './evaluate.ts';
 import type { Trial } from './council.ts';
-import { NO_UPGRADES, price, sensesOf, shopItem, withPurchase, worldWith, type ItemId, type Upgrades } from './shop.ts';
+import { NO_UPGRADES, price, shopItem, withPurchase, type ItemId, type Upgrades } from './shop.ts';
 
 export const CLAN_RULES = {
   POPULATION: 100,
@@ -93,6 +94,16 @@ export interface Member {
   arrivals: number;
   /** Average gold per map (last evaluation). */
   gold: number;
+}
+
+/** What `scoreTraining` leaves for `finishGeneration`. */
+interface TrainingRound {
+  readonly best: Member;
+  readonly mean: number;
+  readonly arrive: number;
+  readonly income: number;
+  readonly frontierRuns: number;
+  readonly ends: Record<'arrived' | 'energy' | 'drowned' | 'collapse' | 'timeout', number>;
 }
 
 export function memberName(m: Pick<Member, 'given' | 'lineage'>): string {
@@ -307,6 +318,10 @@ export class Clan {
   private rng: Rng;
   private readonly levels = new Map<string, Level>();
   private pending: ChronicleEvent[] = [];
+  /** Plays the games in this thread (the reference for the parallel evaluators). */
+  private readonly local: Evaluator = new LocalEvaluator((key) => this.level(key.level, key.kind, key.variant));
+  /** The generation between its training games and its exam (see `step`). */
+  private round: TrainingRound | null = null;
 
   private constructor(seed: number, rng: Rng, shape: NetworkShape, members: Member[]) {
     this.seed = seed;
@@ -440,45 +455,81 @@ export class Clan {
   }
 
   /** The training maps of the current generation: rotating variants of the frontier, plus a review. */
-  trainLevels(generation = this.generation): Level[] {
+  trainLevelKeys(generation = this.generation): LevelKey[] {
     const count = this.trainMapCount;
     const frontierMaps = this.frontier > 1 ? count - 1 : count;
-    const levels: Level[] = [];
+    const keys: LevelKey[] = [];
     for (let i = 0; i < frontierMaps; i += 1) {
-      levels.push(this.level(this.frontier, 'train', (generation * count + i) % CLAN_RULES.TRAIN_POOL));
+      keys.push({ level: this.frontier, kind: 'train', variant: (generation * count + i) % CLAN_RULES.TRAIN_POOL });
     }
     if (this.frontier > 1) {
       const review = 1 + (deriveSeed(this.seed, 'review', generation) % (this.frontier - 1));
-      levels.push(this.level(review, 'train', deriveSeed(this.seed, 'review-variant', generation) % CLAN_RULES.TRAIN_POOL));
+      keys.push({ level: review, kind: 'train', variant: deriveSeed(this.seed, 'review-variant', generation) % CLAN_RULES.TRAIN_POOL });
     }
-    return levels;
+    return keys;
+  }
+
+  trainLevels(generation = this.generation): Level[] {
+    return this.trainLevelKeys(generation).map((k) => this.level(k.level, k.kind, k.variant));
   }
 
   /** A run of a genome (of the current shape) on a variant, with the clan's senses and tools. */
   play(genome: ArrayLike<number>, level: Level, shape: NetworkShape = this.shape): RunResult {
-    const run = new DelveRun(level, [delveBrain(genome, shape)], sensesOf(this.upgrades), worldWith(level.params.world, this.upgrades));
-    run.run();
-    return run.result(0);
+    return playGame(genome, shape, this.upgrades, level);
   }
 
   // -------------------------------------------------------------------------
   // One generation
   // -------------------------------------------------------------------------
 
+  /**
+   * One generation, with its games played in this thread. A generation has
+   * two rounds of games: first every dwarf on the training maps, then (every
+   * EXAM_EVERY generations) the exam of the best, who are known only once the
+   * training is scored. The three phases below let an evaluator in other
+   * threads play each round; the result is the same as here.
+   */
   step(): GenerationReport {
-    const levels = this.trainLevels();
+    const training = this.trainingBatch();
+    const exam = this.scoreTraining(this.local.evaluate(training));
+    return this.finishGeneration(exam ? this.local.evaluate(exam) : null);
+  }
+
+  /**
+   * One generation with its games played by `evaluator` (the worker pool).
+   * Same phases as `step`, so the same result. Nothing else may touch the
+   * clan while it waits: the host queues the screen's requests until the
+   * generation is over.
+   */
+  async stepWith(evaluator: AsyncEvaluator): Promise<GenerationReport> {
+    const exam = this.scoreTraining(await evaluator.evaluate(this.trainingBatch()));
+    return this.finishGeneration(exam ? await evaluator.evaluate(exam) : null);
+  }
+
+  /** Phase 1: the training games of this generation. */
+  trainingBatch(): PlayBatch {
+    return { context: this.playContext(), genomes: this.members.map((m) => m.genome), levels: this.trainLevelKeys() };
+  }
+
+  /**
+   * Phase 2: fitness, ranking and income from the training games (in the
+   * order of `trainingBatch`). Returns the exam's games if this generation
+   * has an exam, otherwise null.
+   */
+  scoreTraining(outcomes: BatchOutcomes): PlayBatch | null {
+    const levels = this.trainLevelKeys();
     let frontierRuns = 0;
     let frontierArrivals = 0;
     const ends = { arrived: 0, energy: 0, drowned: 0, collapse: 0, timeout: 0 };
-    for (const member of this.members) {
+    this.members.forEach((member, m) => {
       let fitness = 0;
       let arrivals = 0;
       let gold = 0;
-      for (const level of levels) {
-        const r = this.play(member.genome, level);
+      levels.forEach((level, l) => {
+        const r = outcomes[m]![l]!;
         fitness += r.fitness;
         gold += r.gold;
-        if (level.params.level === this.frontier) {
+        if (level.level === this.frontier) {
           frontierRuns += 1;
           ends[r.arrived ? 'arrived' : (r.deathCause ?? 'timeout')] += 1;
           if (r.arrived) {
@@ -486,11 +537,11 @@ export class Clan {
             frontierArrivals += 1;
           }
         }
-      }
+      });
       member.fitness = fitness / levels.length;
       member.arrivals = arrivals;
       member.gold = gold / levels.length;
-    }
+    });
     // stable sort: on equal fitness the elite stay in front
     this.members = this.members
       .map((m, i) => ({ m, i }))
@@ -512,10 +563,17 @@ export class Clan {
       this.event('ladder', `${memberName(first)} is the first of the clan to reach the ladder of level ${this.frontier}.`);
     }
 
-    let exam: ExamResult | null = null;
-    if ((this.generation + 1) % CLAN_RULES.EXAM_EVERY === 0) {
-      exam = this.examine();
-    }
+    this.round = { best, mean, arrive, income, frontierRuns, ends };
+    return (this.generation + 1) % CLAN_RULES.EXAM_EVERY === 0 ? this.examBatch() : null;
+  }
+
+  /** Phase 3: the exam (if there was one), the chronicle, the history and the next generation. */
+  finishGeneration(examOutcomes: BatchOutcomes | null): GenerationReport {
+    const round = this.round;
+    if (!round) throw new Error('finishGeneration before scoreTraining');
+    this.round = null;
+    const { best, mean, arrive, income, frontierRuns, ends } = round;
+    const exam = examOutcomes ? this.applyExam(examOutcomes) : null;
     this.lineageEvents();
     this.hintEvents();
 
@@ -544,15 +602,24 @@ export class Clan {
 
   /** The exam: the best on exam variants never seen in training (§11.5). */
   examine(): ExamResult {
+    return this.applyExam(this.local.evaluate(this.examBatch()));
+  }
+
+  /** The exam's games: the best EXAM_TOP on the EXAM_VARIANTS exam variants of the frontier. */
+  examBatch(): PlayBatch {
+    const levels: LevelKey[] = [];
+    for (let v = 0; v < CLAN_RULES.EXAM_VARIANTS; v += 1) levels.push({ level: this.frontier, kind: 'exam', variant: v });
+    return { context: this.playContext(), genomes: this.members.slice(0, CLAN_RULES.EXAM_TOP).map((m) => m.genome), levels };
+  }
+
+  /** Scores the exam from its games (in the order of `examBatch`). */
+  applyExam(outcomes: BatchOutcomes): ExamResult {
     const top = this.members.slice(0, CLAN_RULES.EXAM_TOP);
     let arrivals = 0;
     let champion = top[0]!;
     let championArrivals = -1;
-    for (const member of top) {
-      let mine = 0;
-      for (let v = 0; v < CLAN_RULES.EXAM_VARIANTS; v += 1) {
-        if (this.play(member.genome, this.level(this.frontier, 'exam', v)).arrived) mine += 1;
-      }
+    for (const [m, member] of top.entries()) {
+      const mine = outcomes[m]!.filter((o) => o.arrived).length;
       arrivals += mine;
       if (mine > championArrivals) {
         champion = member;
@@ -588,6 +655,10 @@ export class Clan {
       );
     }
     return exam;
+  }
+
+  private playContext(): PlayContext {
+    return { seed: this.seed, shape: this.shape, upgrades: this.upgrades };
   }
 
   gate(): Gate {

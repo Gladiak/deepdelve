@@ -55,7 +55,10 @@ npm start -- --new --seed 7            # a new clan (overwrites saves/clan.json)
 npm start -- --new --forget            # everything from scratch, the council's experience too (kept as a .bak)
 npm start -- --save saves/altro.json   # another clan in another file
 npm run delve -- --generations 2000    # no graphics: how many generations each level takes
+npm start -- --workers 4               # the clan's games on 4 threads (0 = all in one thread)
 ```
+
+The clan's games are played on every core but one by default (`--workers`, for both `npm start` and `npm run delve`). The number of workers changes only the speed, never the results: the same seed gives the same clan with 0, 1 or 11 workers. On an M4 Pro (12 cores) a generation is about 5 times faster with 11 workers than in one thread (DESIGN.md §11.15).
 
 `npm start -- --snapshot` prints one screen without a keyboard (with the saved clan, or a new one with `--new`); `npm run screenshot -- --save saves/clan.json --out docs/screenshot.svg` turns that screen into an SVG image.
 
@@ -108,13 +111,6 @@ An incoming collapse colors its whole area red and shows the ticks remaining.
 
 **The right panel** shows the selected dwarf, the network's 5 outputs (the choice is `►`), the hidden layer in color and the **why** of the choice: the inputs that pushed hardest toward that action (gradient × input), then the dwarves and the fitness chart.
 
-### In the browser
-
-```bash
-npm run web      # http://localhost:5173, with the full network graph
-npm run build    # static build in dist/
-```
-
 ### Other commands
 
 ```bash
@@ -135,9 +131,9 @@ npm run imitate -- --teacher genomes/alpha-champion.json --dagger 2 --out genome
 - **Classic** (phases 0–3): dirt, rock, gold and mushrooms; each dwarf on its own; network 35 → 12 → 5.
 - **Deep** (phase 4): water pools (you can drown), unstable rock that collapses (often next to gold), a mushroom sensor, a count of the other dwarves and memory of the last move; network 61 → 12 → 5.
 
-### Lab modes (terminal and browser)
+### Lab modes
 
-- **Evolve:** the population (100 dwarves, layered network or **NEAT**) evolves in a Web Worker; the mine replays the 10 best of the last generation. **Turbo** runs N generations without rendering. The chart shows maximum, mean and median fitness.
+- **Evolve:** the population (100 dwarves, layered network or **NEAT**) evolves in a worker thread; the mine replays the 10 best of the last generation. **Turbo** runs N generations without rendering. The chart shows maximum, mean and median fitness.
 - **Champion:** pick one of the included genomes or load a saved one (JSON) and watch it on a map of your choice, next to the best of the evolution in progress. With **Same mine** they all play together and compete for the gold.
 - **Play:** you guide the dwarf (arrows/WASD to move and dig, space to stay still, R to restart); the brain panel shows what the champion would do in your place. With **Record** your moves become examples and **Train student** trains a network that plays like you.
 
@@ -159,4 +155,4 @@ Gold collected per map on 100 new maps, alone and all together in the same mine 
 
 ## Code structure
 
-The simulation code (`src/nn`, `src/world`, `src/agent`, `src/evo`, `src/sim`) does not depend on the DOM and runs identically in the browser, in the Worker, in the tests and in Node scripts. The infinite mine (`src/delve`) uses the same code, plus Node for saving. Details, rules, experiments and choices are in [DESIGN.md](../DESIGN.md).
+Deep Delve runs only on the command line. The simulation code (`src/nn`, `src/world`, `src/agent`, `src/evo`, `src/sim`, `src/delve`) does not depend on the screen and runs identically in the game, in worker threads, in the tests and in the scripts. Details, rules, experiments and choices are in [DESIGN.md](../DESIGN.md).

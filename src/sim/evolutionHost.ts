@@ -1,8 +1,7 @@
 /**
- * The background evolution "engine", independent of where it runs: a Web
- * Worker in the browser (`worker.ts`) or a Node worker_thread for the terminal
- * (`../tui/evolveWorker.ts`). It receives the messages of `protocol.ts` and
- * answers with `post`.
+ * The background evolution "engine" of the lab, run in a Node worker_thread
+ * (`../tui/evolveWorker.ts`) and in the tests. It receives the messages of
+ * `protocol.ts` and answers with `post`.
  *
  * Between generations it yields control (setTimeout 0) so it can receive a
  * `stop` or `init` message.

@@ -162,6 +162,8 @@ export interface DelveOptions {
   readonly fresh: boolean;
   /** Also set the council's experience aside (`--forget`). */
   readonly forget?: boolean;
+  /** Worker threads for the clan's games (0 = all in the clan's thread). */
+  readonly workers?: number;
   readonly colorMode: ColorMode;
 }
 
@@ -214,7 +216,7 @@ export class DelveApp {
     this.worker = new Worker(new URL('./delveWorker.ts', import.meta.url));
     this.worker.on('message', (message: HostResponse) => this.onHost(message));
     this.worker.on('error', (error: Error) => this.say(`Worker error: ${error.message}`, true));
-    this.send({ type: 'start', savePath: this.options.savePath, seed: this.options.seed, fresh: this.options.fresh, forget: this.options.forget ?? false });
+    this.send({ type: 'start', savePath: this.options.savePath, seed: this.options.seed, fresh: this.options.fresh, forget: this.options.forget ?? false, workers: this.options.workers ?? 0 });
     this.timer = setInterval(() => this.frame(), 50);
   }
 

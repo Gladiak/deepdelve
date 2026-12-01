@@ -3,8 +3,8 @@
  *
  * The world does not know who controls the dwarves: it receives one action per
  * dwarf (from the keyboard or from a neural network) and applies the rules. It
- * does not depend on the DOM, so it runs identically in the browser, in the
- * Worker and in the tests.
+ * does not depend on the screen, so it runs identically in the game, in
+ * worker threads and in the tests.
  *
  * Phase 4:
  *   - water: passable but costs WATER_COST extra; after DROWN_TICKS consecutive

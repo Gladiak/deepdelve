@@ -1,6 +1,6 @@
 /**
- * Evolution in a Node worker_thread, for the terminal interface:
- * same logic and same messages as the browser's Web Worker.
+ * Evolution in a Node worker_thread, for the lab: the logic is in
+ * `sim/evolutionHost.ts`, the messages in `sim/protocol.ts`.
  */
 
 import { parentPort } from 'node:worker_threads';

@@ -203,19 +203,24 @@ export function nearestGold(grid: Grid, from: Point, radius: number): Point | nu
 
 /** Like `nearestGold`, for any cell type. */
 export function nearestTile(grid: Grid, from: Point, radius: number, tile: Tile): Point | null {
+  const { width, height, cells } = grid;
   for (let r = 1; r <= radius; r += 1) {
     let best: Point | null = null;
     let bestDist = Infinity;
     for (let dy = -r; dy <= r; dy += 1) {
-      for (let dx = -r; dx <= r; dx += 1) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) {
-          continue; // only the edge of ring r
-        }
-        if (getTile(grid, from.x + dx, from.y + dy) === tile) {
+      const y = from.y + dy;
+      // only the edge of ring r: the whole top and bottom rows, the two ends of
+      // the rows in between (visiting the inside too made the search O(R³))
+      const step = dy === -r || dy === r ? 1 : 2 * r;
+      for (let dx = -r; dx <= r; dx += step) {
+        const x = from.x + dx;
+        // read inline (outside the grid is bedrock, as in getTile): this runs for every dwarf at every tick
+        const cell = x >= 0 && y >= 0 && x < width && y < height ? cells[y * width + x] : Tile.BEDROCK;
+        if (cell === tile) {
           const dist = dx * dx + dy * dy;
           if (dist < bestDist) {
             bestDist = dist;
-            best = { x: from.x + dx, y: from.y + dy };
+            best = { x, y };
           }
         }
       }

@@ -1,9 +1,9 @@
 /**
- * The Deep Delve lab in the terminal: the same three modes as the browser
+ * The Deep Delve lab in the terminal: three modes
  * (Evolve, Champion, Play) with the mine drawn in the nodeDwarves charset and
  * the selected dwarf's brain summarized as text.
  *
- * Evolution runs in a worker_thread (same code as the Web Worker), so the
+ * Evolution runs in a worker_thread (`sim/evolutionHost.ts`), so the
  * screen stays responsive even in turbo.
  */
 

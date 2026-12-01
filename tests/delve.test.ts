@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { Clan, CLAN_RULES, EXAM_ATTEMPTS, examNeeded, genomeFromBase64, genomeToBase64, levelCost, memberName, type HistoryPoint } from '../src/delve/clan.ts';
 import { clanView, createDelveHost, type HostResponse } from '../src/delve/host.ts';
 import { loadClan, saveClan } from '../src/delve/save.ts';
+import { outcomeOf, playGame, type BatchOutcomes, type Evaluator } from '../src/delve/evaluate.ts';
 import { DelveApp, stageLayout } from '../src/tui/delveApp.ts';
 import { Screen } from '../src/tui/screen.ts';
 import { drawMine } from '../src/tui/mine.ts';
@@ -239,6 +240,35 @@ describe('infinite mine: the clan', () => {
     expect(b.mean).toBe(a.mean);
     expect(Array.from(copy.members[7]!.genome)).toEqual(Array.from(clan.members[7]!.genome));
   });
+
+  it('games played elsewhere and in another order give the same generation (the base of the worker pool)', () => {
+    // like a worker: it builds its own levels from the keys and plays in reverse order
+    const elsewhere: Evaluator = {
+      evaluate(batch) {
+        const { seed, shape, upgrades } = batch.context;
+        const out: BatchOutcomes = batch.genomes.map(() => []);
+        for (let g = batch.genomes.length - 1; g >= 0; g -= 1) {
+          for (let l = batch.levels.length - 1; l >= 0; l -= 1) {
+            const key = batch.levels[l]!;
+            out[g]![l] = outcomeOf(playGame(batch.genomes[g]!, shape, upgrades, generateLevel(seed, key.level, key.kind, key.variant)));
+          }
+        }
+        return out;
+      },
+    };
+    const here = Clan.create(21);
+    const there = Clan.create(21);
+    // EXAM_EVERY + 1 generations: at least one exam and one generation without
+    for (let i = 0; i <= CLAN_RULES.EXAM_EVERY; i += 1) {
+      const a = here.step();
+      const exam = there.scoreTraining(elsewhere.evaluate(there.trainingBatch()));
+      const b = there.finishGeneration(exam ? elsewhere.evaluate(exam) : null);
+      expect(b).toEqual(a);
+    }
+    expect(here.exam).not.toBeNull();
+    expect(there.members.map((m) => Array.from(m.genome))).toEqual(here.members.map((m) => Array.from(m.genome)));
+    expect(there.gold).toBe(here.gold);
+  }, 30_000); // 12 real generations
 
   it('a save from before the "visited" senses is converted, with the same choices', () => {
     const clan = Clan.create(16);

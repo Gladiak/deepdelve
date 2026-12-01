@@ -1,5 +1,5 @@
 /**
- * Readable names of the genomes shipped in `genomes/`, shared by browser and terminal.
+ * Readable names of the genomes shipped in `genomes/`.
  */
 
 export const GENOME_NAMES: Readonly<Record<string, string>> = {

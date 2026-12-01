@@ -177,7 +177,7 @@ export class Screen {
   }
 }
 
-/** Color for a signed value (warm positive, cool negative), as in the browser. */
+/** Color for a signed value (warm positive, cool negative). */
 export function signedRgb(value: number, max: number): Rgb {
   const t = max > 0 ? Math.min(1, Math.abs(value) / max) : 0;
   const base: Rgb = [70, 62, 56];

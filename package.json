@@ -9,23 +9,18 @@
   },
   "scripts": {
     "start": "node src/tui/main.ts",
-    "web": "vite",
-    "web:build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "train": "node scripts/train.ts",
     "compare": "node scripts/compare.ts",
     "imitate": "node scripts/imitate.ts",
-    "build": "tsc --noEmit && vite build",
     "delve": "node scripts/delve.ts",
     "screenshot": "node scripts/screenshot.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
-    "vite": "^8.4.0",
     "vitest": "^5.1.2"
   }
 }

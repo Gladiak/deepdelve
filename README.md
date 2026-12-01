@@ -43,11 +43,10 @@ Then just watch. A few keys:
 
 ## The lab
 
-Before the infinite mine there were five phases of experiments, and they are all still playable: evolution step by step, champions trained for hundreds of generations, NEAT networks that grow their own shape, students that learn by imitating a teacher (or you), and a browser version that draws the full network graph.
+Before the infinite mine there were five phases of experiments, and they are all still playable: evolution step by step, champions trained for hundreds of generations, NEAT networks that grow their own shape, and students that learn by imitating a teacher (or you).
 
 ```bash
 npm start -- --lab
-npm run web
 ```
 
 ## How it works

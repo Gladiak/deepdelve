@@ -27,10 +27,9 @@ Concrete goals:
 | Area | Choice |
 |---|---|
 | Language | TypeScript (strict) |
-| Build / dev server | Vite |
 | Tests | Vitest |
-| Rendering | **terminal** (default, `npm start`): 24/256-color ANSI and the nodeDwarves CP437 charset; Canvas 2D in the browser (`npm run web`) |
-| Fast simulation | Web Worker ("turbo" mode without rendering) and Node 24 scripts (`npm run train`, TypeScript run without a build) |
+| Rendering | **terminal only** (`npm start`): 24/256-color ANSI and the nodeDwarves CP437 charset. The browser lab (Canvas 2D, Vite) was removed in phase 7: Deep Delve is a command-line program |
+| Fast simulation | Node `worker_threads` ("turbo" mode without rendering) and Node 24 scripts (`npm run train`, TypeScript run without a build) |
 | Randomness | seeded **mulberry32** RNG: **every run must be reproducible** |
 | Numbers | `Float64Array` for weights and genome (the gradient check in Float32 doesn't meet the tolerances) |
 | ML dependencies | none |
@@ -238,9 +237,9 @@ A finer mutation better preserves behaviors already found; more maps reduce luck
 
 ## 6. Visualization
 
-Deep Delve is played **in the terminal** by default (`src/tui/`), like nodeDwarves: the same code page 437 (`☻ · ♦ φ ≈ ▒` and the ASCII characters `# % . , '`), the same `╔═╦…╦═╗ / ║░║` frames, 24-bit ANSI colors with a fallback to the 256-color palette. As in nodeDwarves the map uses no background colors: with colored backgrounds, dirt, rock and unstable rock blended together and the dwarf disappeared. The solid blocks `░ ▓ █` were also too heavy: dirt is a sparse texture of `. , ' :` that changes from cell to cell, rock is `#` (the roguelike wall, as in the nodeDwarves underground), unstable rock is `%`, bedrock is a dark `▒`. Each cell has its own character and color, dug tunnels stay empty and the selected dwarf is `☻◄`. To keep the terminal from flickering: the last column is always left free (nodeDwarves leaves the last row free), because writing in the bottom-right corner wraps the cursor and scrolls the screen by one line; each frame writes only the changed cells (`Screen.renderDiff`, with DEC 2026 synchronized output), at 20 frames per second like the default speed; every ~3 seconds it rewrites everything without clearing, and `Ctrl-L` redraws the screen. The flicker that remained in the middle of the map was the "ghosts": in Evolve each of the 10 best dwarves digs *its own* copy of the mine, so on the displayed map it walked inside the rock, and on every tick a grey `☻` replaced a grey `##` and vice versa. In the terminal the ghosts are hidden (`f` shows them) and never cover the terrain: they appear only in the tunnels of the displayed mine. The three modes and the keys are the same as in the browser; evolution runs in a `worker_thread` with the same code as the Web Worker (`sim/evolutionHost.ts`). The brain panel in the terminal doesn't draw the graph: it shows the outputs, the hidden layer in color and the **why** of the choice, that is, the inputs with the highest contribution (gradient × input, `agent/explain.ts`). The layout adapts to the window: a frame from 132×34, cells 2 characters wide from 120 columns, 1 character per cell below that.
+Deep Delve is played **in the terminal** by default (`src/tui/`), like nodeDwarves: the same code page 437 (`☻ · ♦ φ ≈ ▒` and the ASCII characters `# % . , '`), the same `╔═╦…╦═╗ / ║░║` frames, 24-bit ANSI colors with a fallback to the 256-color palette. As in nodeDwarves the map uses no background colors: with colored backgrounds, dirt, rock and unstable rock blended together and the dwarf disappeared. The solid blocks `░ ▓ █` were also too heavy: dirt is a sparse texture of `. , ' :` that changes from cell to cell, rock is `#` (the roguelike wall, as in the nodeDwarves underground), unstable rock is `%`, bedrock is a dark `▒`. Each cell has its own character and color, dug tunnels stay empty and the selected dwarf is `☻◄`. To keep the terminal from flickering: the last column is always left free (nodeDwarves leaves the last row free), because writing in the bottom-right corner wraps the cursor and scrolls the screen by one line; each frame writes only the changed cells (`Screen.renderDiff`, with DEC 2026 synchronized output), at 20 frames per second like the default speed; every ~3 seconds it rewrites everything without clearing, and `Ctrl-L` redraws the screen. The flicker that remained in the middle of the map was the "ghosts": in Evolve each of the 10 best dwarves digs *its own* copy of the mine, so on the displayed map it walked inside the rock, and on every tick a grey `☻` replaced a grey `##` and vice versa. In the terminal the ghosts are hidden (`f` shows them) and never cover the terrain: they appear only in the tunnels of the displayed mine. Evolution runs in a `worker_thread` (`sim/evolutionHost.ts`). The brain panel in the terminal doesn't draw the graph: it shows the outputs, the hidden layer in color and the **why** of the choice, that is, the inputs with the highest contribution (gradient × input, `agent/explain.ts`). The layout adapts to the window: a frame from 132×34, cells 2 characters wide from 120 columns, 1 character per cell below that.
 
-The browser (`npm run web`) remains the richest view, with the full network graph and the fitness chart.
+The browser lab, with the full network graph, was removed in phase 7 (§11.15): Deep Delve runs only on the command line.
 
 A selector at the top picks the **scenario** (Classic or Deep, §3.5): evolution, champion and play use its rules. The page has three modes:
 - **Evolve:** the Worker evolves the population; the view replays the 10 best of the last generation on the first of its maps. With "Keep going" the next generation starts when the replay ends
@@ -312,35 +311,28 @@ evolutionMine/
 │   │   ├── replay.ts          # several dwarves on the same map, for the UI
 │   │   ├── analysis.ts        # behavior measures ("does it go toward the gold?")
 │   │   ├── genomeFile.ts      # JSON format for genomes
-│   │   ├── protocol.ts        # page ↔ Worker messages
-│   │   ├── evolutionHost.ts   # background evolution, shared by browser and terminal
-│   │   └── worker.ts          # evolution and turbo
+│   │   ├── protocol.ts        # screen ↔ worker messages
+│   │   └── evolutionHost.ts   # background evolution of the lab
 │   ├── delve/                 # the infinite mine (phase 6, §11)
 │   │   ├── levels.ts          # per-level parameters, variants, ladder, river, gas, solvability (Dijkstra)
 │   │   ├── senses.ts          # the 96 fixed inputs, shop senses off until bought
 │   │   ├── grow.ts            # growing the brain without forgetting
 │   │   ├── run.ts             # DelveRun: one game on one level, ladder fitness
+│   │   ├── evaluate.ts        # the games of a generation as batches, played by an Evaluator (phase 7)
 │   │   ├── clan.ts            # the clan: generations, exam, requirement, income, shop, lessons, chronicle, hall of fame
 │   │   ├── shop.ts            # items, prices, effects
 │   │   ├── council.ts         # the clan council: learns from its purchases what is worth buying
 │   │   ├── names.ts           # names and lineages
 │   │   ├── save.ts            # saves/clan.json
 │   │   └── host.ts            # the clan in the background, at a fixed pace
-│   ├── tui/                   # terminal interface (default)
-│   │   ├── main.ts            # startup and options (npm start, --lab)
-│   │   ├── delveApp.ts        # the infinite mine screen
-│   │   ├── delveWorker.ts     # the clan in a worker_thread
-│   │   ├── app.ts             # the lab: modes, keys, panels
-│   │   ├── mine.ts            # the mine in the nodeDwarves charset
-│   │   ├── screen.ts          # cell grid → ANSI, frames
-│   │   └── evolveWorker.ts    # evolution in a worker_thread
-│   ├── ui/
-│   │   ├── canvas.ts
-│   │   ├── mineView.ts
-│   │   ├── brainView.ts
-│   │   ├── charts.ts
-│   │   └── style.css
-│   └── main.ts
+│   └── tui/                   # terminal interface
+│       ├── main.ts            # startup and options (npm start, --lab)
+│       ├── delveApp.ts        # the infinite mine screen
+│       ├── delveWorker.ts     # the clan in a worker_thread
+│       ├── app.ts             # the lab: modes, keys, panels
+│       ├── mine.ts            # the mine in the nodeDwarves charset
+│       ├── screen.ts          # cell grid → ANSI, frames
+│       └── evolveWorker.ts    # evolution in a worker_thread
 ├── scripts/
 │   ├── train.ts               # command-line evolution (npm run train)
 │   ├── compare.ts             # comparison between saved genomes (npm run compare)
@@ -357,12 +349,11 @@ evolutionMine/
 │   ├── evo.test.ts
 │   ├── delve.test.ts          # solvable levels, senses, growth, clan, saving, engine
 │   └── council.test.ts        # context, choice, verdicts, shared experience
-├── index.html
 ├── package.json
 └── tsconfig.json
 ```
 
-**Guiding principle:** `nn`, `world`, `agent`, `evo` and `sim` don't depend on the DOM, so they run identically in the browser, in the Worker, in the tests and in the scripts. Imports use the `.ts` extension, so Node 24 runs the TypeScript scripts directly (`node scripts/train.ts`), without a build.
+**Guiding principle:** `nn`, `world`, `agent`, `evo` and `sim` don't depend on the screen, so they run identically in the game, in worker threads, in the tests and in the scripts. Imports use the `.ts` extension, so Node 24 runs the TypeScript scripts directly (`node scripts/train.ts`), without a build.
 
 ---
 
@@ -474,6 +465,13 @@ We proceed in steps, each with its own tests, in order:
 - [x] **6.6 Tuning:** requirements, costs, income and prices tuned with measurements, with a table in §11. *Done when:* the first levels are cleared in a few minutes, each new mechanic is a visible but beatable wall, and the table documents the curve
 - ✅ completed (first version): 18 tests for the infinite mine (123 in total), the curve in §11.12, the choices in §11.11. To be reassessed by playing: the balance between gold, prices and walls. After a first try, descent became automatic, with manual descent as an option
 
+### Phase 7 — Speed: the clan on every core (§11.15)
+Reaching deep levels takes too long: with 200 dwarves and 9 maps a generation costs about 500 ms on one core while the others stay idle. The goal is to use every core of an M4 / M4 Pro without changing any result. Command line only (§11.15).
+- [x] **7.1 The evaluator:** the games of a generation are described as batches (`PlayBatch`: genomes × level keys) and played by an `Evaluator` (`src/delve/evaluate.ts`); `Clan.step` is split into three phases (`trainingBatch` → `scoreTraining` → `finishGeneration`, with the exam batch in between). *Done when:* `npm run delve -- --generations 400 --buy council` prints exactly the same output as before, and a test plays the batches with levels rebuilt from their keys and in reverse order and gets the same generations — ✅ completed
+- [x] **7.2 The pool:** `worker_threads`, a dynamic queue of small chunks, genomes in a `SharedArrayBuffer`. *Done when:* a test shows that 1, 3 and 8 workers give the same generations as `LocalEvaluator` — ✅ completed (`src/delve/pool.ts`, `poolWorker.ts`, `tests/pool.test.ts`)
+- [x] **7.3 Wiring:** the clan's worker and `npm run delve` use the pool, `--workers N`. *Done when:* the game and the script run with the pool and the outputs are unchanged — ✅ completed: `Clan.stepWith(pool)`; `npm run delve` prints the same output with 0, 3 and 11 workers; a test checks that the clan saved by the game's clan thread with 3 workers is the same as one replayed in a single thread (generation, council, descent)
+- [x] **7.4 Measure:** generations per second with 1, 2, 4, 8 and 11 workers, small and large clan, on a quiet machine; table in §11.15 — ✅ completed: ×3.4 (small clan) and ×5.0 (large clan) with 11 workers on an M4 Pro, about three quarters of what the machine can give
+
 ---
 
 ## 9. Open questions
@@ -579,7 +577,7 @@ Beyond 20 the parameters grow continuously and every 5 levels a variant is added
 **Gold.** Opening the level costs gold, with exponential growth as in incremental games.
 
 Values tuned with measurements (§11.11, §11.12; the first values were `0.3 + 0.02·n` and `50 · 1.25^(n−1)`):
-- required arrival rate: `R(n) = min(0.85, 0.3 + 0.03·(n−1))`, that is 30% at level 1, 57% at 10, 85% from 20;
+- required arrival rate: `R(n) = min(0.85, 0.3 + 0.025·(n−1))`, that is 30% at level 1, 53% at 10, 85% from 23;
 - gold cost: `C(n) = 50 · 1.2^(n−1)`, that is 50 ♦ at level 1, about 260 ♦ at 10 and 1600 at 20.
 
 **Fitness on the levels** (replaces §5.3 for this mode): a big reward for reaching the ladder, plus a speed reward (energy left), plus the gold. Without the ladder, what counts is how close the dwarf got, so that generation 0 has a step to climb:
@@ -667,35 +665,43 @@ The choices made while implementing phase 6, with the measurements behind them:
 - **A bug the measurements found:** the "demanding path" rule placed the ladder wherever the path was expensive enough, with no upper bound on distance: at level 1 it ended up 11–25 cells away instead of 7, beyond sensing, and level 1 took 269–339 generations. Now the ladder stays within the target distance + 2 cells. Measured afterwards (seed 1, no purchases): level 1 in 124 generations, levels 2–4 in 32 together, level 5 (where searching starts) in 84, level 6 in 4, and the river at level 7 is a wall without purchases (19% at the exam after 1750 generations).
 - **The fitness** (`DELVE_FITNESS` in `run.ts`): 100 for the ladder + 0.5 per point of energy left on arrival; a dwarf that doesn't arrive gets up to 50 in proportion to how much path-energy it recovered toward the ladder (the field of the search run from the ladder); +5 per gold; +0.2 per new cell visited.
 - **Income.** With only the gold collected, the clan got good early but stayed stuck on gold: at level 16 the skill requirement took 49 generations and the gold 1214, because skilled dwarves rush to the ladder and collect little. Now each arrival at the ladder is worth 2 ♦ (a skilled clan brings more gold to the surface), the depth bonus is +15% per level and the level cost grows by 20% per level instead of 25%.
-- **The skill requirement** went from `0.3 + 0.02·n` (§11.5) to `min(0.85, 0.3 + 0.03·(n−1))`: with the first formula levels 2–9 were cleared in 0–4 generations.
+- **The skill requirement** went from `0.3 + 0.02·n` (§11.5) to `min(0.85, 0.3 + 0.03·(n−1))`: with the first formula levels 2–9 were cleared in 0–4 generations. It is now `0.025·(n−1)` (§11.5).
 - **Names.** At first "Durin III" with a Roman numeral for each generation: after thousands of generations it became "Kili MMCCCLXVI". Now each child has its own name from the same list and the parent's lineage: "Nori of Kili".
 - **The screen.** The stage runs at 6 ticks per second (`+`/`-`: 2–50) and, once a game is over, stays still for 2.5 seconds so you can read how it went; the lab starts at 10 ticks per second instead of 20. In dark levels the cells beyond the dwarf's senses are drawn dark (`fog` in `tui/mine.ts`): you can see the darkness. The clan evolves at 4 generations per second (`PACE` in `host.ts`), turbo as fast as possible (50–110 ms per generation on an M-series Mac).
 - **Lessons:** the champion is trained with backpropagation (softmax cross-entropy, 40 epochs) on the player's moves; the student and 9 mutated copies of it replace the 10 worst dwarves.
 
 ### 11.12 The measured curve
 
-> Measured while the ladder still had an always-on compass. With the ladder hidden the early levels changed (see the last bullets of §11.11); the walls and the effect of purchases are the same kind, a new full table is still to be measured.
+`npm run delve`, clan seed 1, 3000 generations, the clan goes down as soon as it can, ladder hidden (§11.11). Measured on 2026-12-01 with Deep Delve 1.0.0, Node 26. Three ways of buying:
+- **none:** no purchases;
+- **greedy:** an "automatic player" that always buys the cheapest useful item it can afford, keeping half the gold aside for the next level (`--buy greedy`);
+- **council:** the clan council (§11.14), starting with no experience (`--buy council`, no `--knowledge`). This is what the game does when the player leaves the council on.
 
-`npm run delve`, clan seed 1, 3000 generations, the clan goes down as soon as it can. On the left without purchases; on the right with an "automatic player" that always buys the cheapest useful item it can afford, keeping half the gold aside for the next level (`--buy greedy`; in the game the player makes the purchases). "Generations" = generations spent on that level before going down; at 4 generations per second, 240 generations are one minute.
+"Generations" = generations spent on that level before going down; at 4 generations per second, 240 generations are one minute.
 
-| Level | New | Required | Cost | Without purchases | With purchases |
-|---|---|---|---|---|---|
-| 1 | | 30% | 50 | 49 | 52 |
-| 2–6 | | 33–43% | 60–124 | 9–20 each (78 in total) | 16–19 each (89 in total) |
-| 7 | river | 45% | 149 | **381** | **507** (bought rations, water sense, nose, dwarves, neurons…) |
-| 8 | | 48% | 179 | **1859** | 39 |
-| 9 | | 50% | 215 | 4 | 11 |
-| 10 | collapses | 53% | 258 | **574** | 207 |
-| 11 | | 55% | 310 | stuck (exam 18% after 50 generations) | **1644** |
-| 12 | | 57% | 372 | | 39 |
-| 13 | darkness | 60% | 446 | | stuck at 54% |
-| **reached** | | | | **level 11** in 3000 generations | **level 13** in 3000 generations |
+| Level | New | Required | Cost | None | Greedy | Council |
+|---|---|---|---|---|---|---|
+| 1 | | 30% | 50 | 124 | 131 | 94 |
+| 2–6 | | 33–43% | 60–124 | 4–84 each (120 in total) | 4–80 each (147 in total) | 14–83 each (150 in total) |
+| 7 | river | 45% | 149 | **stuck** (2750 generations; best exam 33%, last 8%) | **715** | **379** |
+| 8 | | 48% | 179 | | 234 | 244 |
+| 9 | | 50% | 215 | | 21 | 129 |
+| 10 | collapses | 53% | 258 | | **794** | **854** |
+| 11 | | 55% | 310 | | 457 | 94 |
+| 12 | | 57% | 372 | | stuck (exam 46% at the end, best 50%) | stuck (exam 31% at the end, best 40%) |
+| **reached** | | | | **level 7** at generation 250 | **level 12** at generation 2510 | **level 12** at generation 1955 |
+
+At the end greedy and council had bought the same things: memory, echo, water sense, radius +3, +5 neurons, one layer, +5 clan (200 dwarves), +3 maps, pickaxe 2, rations 3. Neither bought the lantern or the canary, which are only useful from level 13 (darkness), never reached.
 
 What they show:
-- **The first levels are fast** (1–6 in about 130 generations, half a minute of play), then **each new mechanic is a wall**: the river (381–507), unstable rock, darkness. Between one wall and the next the levels are no longer free: without purchases level 8 (river plus tight energy) takes 1859 generations.
-- **Purchases matter:** with the same dwarves level 8 is cleared at generation 695 instead of 2370, level 10 at 915 instead of 2950, and in 3000 generations the clan gets two levels deeper. A separate test at level 7 (300 generations from the same clan): exam at 21% without purchases, 28% with the water sense, 45% with water sense, echo and memory.
-- **The cost of a large clan:** with 200 dwarves, 6 maps and 32 neurons a generation costs about 430 ms instead of 50–60: in the game the pace of 4 generations per second can no longer be kept and drops to about 2. It's the price (in time) of a stronger clan.
-- **Without purchases the descent stops early:** from level 11 the clan no longer improves in reasonable time. This is intended: from level 7 the chronicle suggests what to buy when the clan has been stuck for 200 generations.
+- **The first levels are fast** (1–6 in 120–150 generations, about half a minute of play). Level 5, where the ladder must first be searched for, is the slowest of them (80–84 generations without the council).
+- **Hiding the ladder made the river a hard wall.** With the old always-on compass the clan crossed the river without purchases in 381 generations and reached level 11. Now, without purchases, it stays on level 7 for the remaining 2750 generations: drowning falls from 87% to 43% only at generation 2215, and the exam never passes 33% (45% needed). The chronicle points at the water sense from generation 450. Purchases are no longer just a speed-up: from the river on they are required.
+- **The council plays better than greedy.** It takes the clan to level 12 555 generations earlier (1955 versus 2510): the river in 379 generations instead of 715, level 11 in 94 instead of 457. It buys the same items in the end, but in a better order: memory first (its best verdict, +20), while greedy buys the cheapest item first.
+- **Collapses are now the hardest wall** (794–854 generations on level 10, both with purchases).
+- **Level 12 is a new wall**, with nothing new on it: the energy budget gets tighter at every level (§11.11), and in 3000 generations neither clan opened it. Greedy was close (46% at the end, 57% needed).
+- **The cost of a large clan:** with 200 dwarves, 9 maps and the extra layer a generation costs about 470–500 ms instead of about 60 (these three runs ran in parallel on the same Mac, so the absolute numbers are a bit high). In the game the pace of 4 generations per second can no longer be kept.
+
+The previous table, measured with the compass: without purchases level 11 in 3000 generations (river 381, level 8 1859, collapses 574); greedy level 13 (river 507, level 11 1644, stuck at 54% on darkness).
 
 ### 11.13 Postponed
 
@@ -719,3 +725,38 @@ Asked for after playing: "something more automatic, the clan choosing the best t
 - **Cleaner verdicts (rules version 3,** after those two games; not measured yet): verdicts on the exam with a fitted trend, purchases only when the clan is stuck, few-verdict estimates trusted less (see Verdict and When to buy above). A control group (a copy of the clan that doesn't buy) would be cleaner still but doubles the work during trials: not done. To measure, with the same code from start to end: `npm run delve -- --seed 1 --generations 3000 --buy council --knowledge saves/k.json` twice in a row (the second starts with the first one's experience), against `--buy none` and a fresh council on the same seed.
 - **Known limits:** purchases are few and the gains are noisy (the clan's own progress mixes with the item's effect, and senses pay off only after the network learns to use them, which is why the window is 40 generations). The shared experience file is what makes the council better over many games.
 
+### 11.15 Playing in parallel (phase 7)
+
+**Why.** The clan evolves in one worker thread, so one core does all the work: about 60 ms per generation with 100 dwarves and 3 maps, about 500 ms with 200 dwarves and 9 maps. Deep levels need large clans, and an M4 has 10 cores (4 performance + 6 efficiency), an M4 Pro 12 or 14.
+
+**Faster code first, same results.** Before the pool, three changes that keep every result identical to the last bit (checked by comparing the full output of `npm run delve -- --generations 400 --buy council`): `matVec` sums only the columns where the input is not zero (the senses are mostly zeros: one-hot neighbours, senses not yet bought; a skipped term is w·0 = ±0, which never changes a sum that starts at +0), `nearestTile` walks only the edge of each ring instead of the whole square (it was O(R³)), and `forward` applies the activation in the same loop instead of `map`. 83 → 56 ms per generation on the same 400 generations. A single walk looking for all the senses' cell types at once was slower (the inner loop over the types costs more than the walks it saves) and was dropped.
+
+**Why a game can be played anywhere.** A game's result depends only on the genome, the network's shape, the purchases and the level variant, and a variant is rebuilt from its key (clan seed, level, kind, variant); nothing random is drawn during a game. So the games of a generation can be split over threads and played in any order: if the clan reads the results back in its own fixed order, the generation is the same as playing them one by one.
+
+**Decisions:**
+- **Command line only.** Deep Delve is a terminal game; the pool uses Node's `worker_threads` and nothing else. The browser lab (`src/ui`, `src/main.ts`, `index.html`, its Web Worker and Vite) was removed: it had been the first interface of phases 0–3, and its only feature the terminal lacks is the drawing of the full network graph.
+- **A generation has two rounds of games:** training (every dwarf on every map), then, every EXAM_EVERY generations, the exam of the best 10, known only after the training is scored. So `Clan.step` is three phases, and the evaluator is called once or twice per generation. `step()` stays synchronous and plays in its own thread (the tests and the reference); the pool will drive the same phases asynchronously.
+- **The pool's shape (7.2):** `os.availableParallelism() − 1` workers (one core for the screen and the clan), `--workers N` to change it. A **dynamic queue** of small chunks (one dwarf on all its maps, about 4 chunks per worker) instead of equal slices: an efficiency core does roughly half the work of a performance core, and with equal slices every generation would wait for the slowest. Genomes go in a `SharedArrayBuffer` (no copies); levels never travel, each worker rebuilds them from the keys and keeps them in its cache; results come back small (fitness, gold, arrived, cause of death).
+- **How the pool works (7.2):** per batch, three shared buffers reused from batch to batch: the genomes (one row per dwarf), the results (4 numbers per game: fitness, gold, arrived, cause of death) and two counters. Every worker takes the next group of dwarves with `Atomics.add` on the first counter until none are left, so there is no message per group and a fast core simply takes more groups; groups are about `count / (workers × 4)` dwarves. Each result is written at its game's index, so the order in which workers finish does not matter. A worker increments the second counter after writing its results and the pool reads it before reading them: the atomic operations make the plain writes visible across threads. A worker that fails rejects the batch (it does not hang) and the pool then refuses more work. Levels never travel: each worker rebuilds them from their keys and keeps the last 400.
+- **One place where games are played** (`playGame` behind `Evaluator`): if one day the kernel moves to SIMD or WebAssembly, only that part changes.
+- **Not used:** a machine-learning library (against the project's principles, and the network is too small to gain: about 1200 multiply-adds per decision, less than a library call's overhead), Python (much slower than V8 on this kind of branchy per-tick code), Rust (2–5× at best, for a rewrite in a second language and the risk of different floating-point results, for example `tanh`).
+
+**Wiring (7.3).** `Clan.stepWith(pool)` runs the same three phases with an asynchronous evaluator. `npm run delve` and `npm start` take `--workers N` (default: every core but one; 0 = everything in one thread, as before). In the game the pool lives inside the clan's worker thread (Node allows nested workers). A generation now waits for the pool, and during that wait the screen's requests that change the clan (purchases, descent, lessons, saving) are queued and applied after the whole generation (generation, council, auto descent), exactly when they would have been applied without the pool; pause and turbo only change the pace and are applied at once. A `stop` request ends the generations and closes the pool (for the tests: the game simply exits).
+
+**What was expected.** The sequential part (breeding, sorting, council) was guessed at 5–10%, and an efficiency core at half a performance core: 6–8× on an M4 Pro 12-core.
+
+**Measured (7.4).** M4 Pro, 12 cores (8 performance + 4 efficiency), 24 GB, Node 26, nothing else running. ms per generation after a warm-up; "small" = a new clan (100 dwarves, 3 maps) from level 1, 300 generations; "large" = the clan the greedy player had at level 12 (200 dwarves, 6 maps, 32 neurons and a second layer, every useful sense) on level 10, 60 generations.
+
+| Workers | Small clan | | Large clan | |
+|---|---|---|---|---|
+| one thread (`--workers 0`) | 49.6 ms | ×1.00 | 727 ms | ×1.00 |
+| 1 | 51.0 ms | ×0.97 | 721 ms | ×1.01 |
+| 2 | 35.9 ms | ×1.38 | 403 ms | ×1.81 |
+| 4 | 21.1 ms | ×2.35 | 235 ms | ×3.09 |
+| 6 | 17.0 ms | ×2.92 | 176 ms | ×4.12 |
+| 8 | 15.9 ms | ×3.12 | 160 ms | ×4.55 |
+| 11 (default) | 14.4 ms | ×3.44 | 147 ms | ×4.95 |
+
+Where the rest goes, large clan with 11 workers (147–153 ms): 136 ms waiting for the training games, 2 ms for the exam, 15 ms of sequential work (2%, less than guessed). The queue is not the limit either: groups of 1 dwarf instead of 5 gave the same times. **The limit is the machine:** the same single-thread work run as N independent processes slows each one down by ×1.03 with 4 at once, ×1.30 with 8, ×1.70 with 12 (lower clock with many cores busy, the efficiency cores, shared caches), so 12 cores give about 7× the work of one. The pool reaches about three quarters of that. One worker costs the same as one thread: the pool's own overhead is negligible.
+
+**In practice.** The reference run (`npm run delve -- --generations 400 --buy council`, same output in every case): 83 ms per generation with 1.0.0, 52 ms with the faster code in one thread, 16 ms with 11 workers: ×5.2 in all. In the game the large clan goes from 1.4 to about 7 generations per second, so the fixed pace of 4 generations per second now holds even with 200 dwarves; turbo is about 3.5–5 times faster. On an M4 (4 performance + 6 efficiency cores) expect less, roughly ×3–4: to be measured there.
