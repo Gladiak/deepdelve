@@ -1,6 +1,6 @@
 {
   "name": "deep-delve",
-  "version": "0.5.0-alpha.1",
+  "version": "1.0.0",
   "private": true,
   "description": "Deep Delve: nani guidati da reti neurali scritte da zero, evoluti con neuroevoluzione",
   "type": "module",
@@ -19,7 +19,8 @@
     "compare": "node scripts/compare.ts",
     "imitate": "node scripts/imitate.ts",
     "build": "tsc --noEmit && vite build",
-    "delve": "node scripts/delve.ts"
+    "delve": "node scripts/delve.ts",
+    "screenshot": "node scripts/screenshot.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
