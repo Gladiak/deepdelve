@@ -11,7 +11,7 @@
 
 import { readSensors } from '../agent/sensors.ts';
 import { mlpBrainFromGenome, type Brain, type Decision } from '../agent/brain.ts';
-import { DEFAULT_SIM_CONFIG, type SimConfig } from '../config.ts';
+import { DEFAULT_SIM_CONFIG, type SensorConfig, type SimConfig } from '../config.ts';
 import { computeFitness, type EpisodeStats } from '../evo/fitness.ts';
 import { deriveSeed, Rng } from '../rng.ts';
 import { generateMap, type GeneratedMap } from '../world/mapgen.ts';
@@ -27,12 +27,22 @@ export class Match {
   readonly world: World;
   readonly brains: readonly Brain[];
   readonly config: SimConfig;
+  /**
+   * Sensori di ogni nano. Di solito quelli dello scenario, ma nella stessa
+   * miniera possono giocare cervelli che vedono in modo diverso (es. 3×3 e
+   * raggi): ognuno deve ricevere l'input nel formato con cui è stato evoluto.
+   */
+  readonly sensors: readonly SensorConfig[];
   /** Ultima decisione di ogni nano (null prima del primo tick o dopo la morte). */
   readonly last: Array<TickRecord | null>;
 
-  constructor(map: GeneratedMap, brains: readonly Brain[], config: SimConfig = DEFAULT_SIM_CONFIG) {
+  constructor(map: GeneratedMap, brains: readonly Brain[], config: SimConfig = DEFAULT_SIM_CONFIG, sensors?: readonly SensorConfig[]) {
     this.config = config;
     this.brains = brains;
+    this.sensors = sensors ?? brains.map(() => config.sensors);
+    if (this.sensors.length !== brains.length) {
+      throw new RangeError('Serve una configurazione dei sensori per ogni nano');
+    }
     this.world = createWorld(map, brains.length, config.world);
     this.last = brains.map(() => null);
     for (const brain of brains) {
@@ -55,7 +65,7 @@ export class Match {
     }
     const tick = this.world.tick;
     const decisions = this.world.dwarves.map((dwarf, i) =>
-      dwarf.alive ? this.brains[i]!.think(readSensors(this.world, dwarf, this.config.sensors)) : null,
+      dwarf.alive ? this.brains[i]!.think(readSensors(this.world, dwarf, this.sensors[i]!)) : null,
     );
     const outcomes = stepWorld(
       this.world,

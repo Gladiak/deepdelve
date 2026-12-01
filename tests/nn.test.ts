@@ -3,7 +3,7 @@ import { BRAIN_SHAPE } from '../src/config.ts';
 import type { ActivationName } from '../src/nn/activations.ts';
 import { argmax, matTVec, matVec, vectorFrom, type Matrix } from '../src/nn/math.ts';
 import { createNetwork, decode, encode, forward, parameterCount, type NetworkShape } from '../src/nn/network.ts';
-import { backward, datasetLoss, flattenGradients, mse, sampleLoss, trainBatch, type Sample } from '../src/nn/train.ts';
+import { backward, datasetLoss, flattenGradients, mse, sampleLoss, softmax, softmaxCrossEntropy, trainBatch, type Loss, type Sample } from '../src/nn/train.ts';
 import { Rng } from '../src/rng.ts';
 
 describe('math', () => {
@@ -79,7 +79,7 @@ describe('backprop: gradient check', () => {
    *
    * Se backprop è corretto, i due valori coincidono fino a ~1e-7.
    */
-  function gradientCheck(shape: NetworkShape, seed: number): number {
+  function gradientCheck(shape: NetworkShape, seed: number, loss: Loss = mse, oneHotTarget = false): number {
     const rng = new Rng(seed);
     const net = createNetwork(shape, rng);
     // bias non nulli, per verificare anche il loro gradiente in un caso generico
@@ -90,10 +90,12 @@ describe('backprop: gradient check', () => {
     }
     const sample: Sample = {
       input: Array.from({ length: shape.sizes[0]! }, () => rng.range(-1, 1)),
-      target: Array.from({ length: shape.sizes.at(-1)! }, () => rng.range(-1, 1)),
+      target: oneHotTarget
+        ? Array.from({ length: shape.sizes.at(-1)! }, (_, i) => (i === 1 ? 1 : 0))
+        : Array.from({ length: shape.sizes.at(-1)! }, () => rng.range(-1, 1)),
     };
 
-    const analytic = flattenGradients(backward(net, forward(net, sample.input), sample.target, mse), shape);
+    const analytic = flattenGradients(backward(net, forward(net, sample.input), sample.target, loss), shape);
 
     const genome = encode(net);
     const eps = 1e-5;
@@ -101,9 +103,9 @@ describe('backprop: gradient check', () => {
     for (let i = 0; i < genome.length; i += 1) {
       const original = genome[i]!;
       genome[i] = original + eps;
-      const lossPlus = sampleLoss(decode(genome, shape), sample);
+      const lossPlus = sampleLoss(decode(genome, shape), sample, loss);
       genome[i] = original - eps;
-      const lossMinus = sampleLoss(decode(genome, shape), sample);
+      const lossMinus = sampleLoss(decode(genome, shape), sample, loss);
       genome[i] = original;
 
       const numeric = (lossPlus - lossMinus) / (2 * eps);
@@ -130,6 +132,10 @@ describe('backprop: gradient check', () => {
 
   it('anche sulla forma reale del cervello del nano (497 parametri)', () => {
     expect(gradientCheck(BRAIN_SHAPE, 5)).toBeLessThan(1e-6);
+  });
+
+  it('cross-entropy su softmax: gradiente analitico ≈ numerico', () => {
+    expect(gradientCheck(BRAIN_SHAPE, 6, softmaxCrossEntropy, true)).toBeLessThan(1e-6);
   });
 });
 
@@ -169,5 +175,32 @@ describe('training: XOR', () => {
       trainBatch(net, XOR, 1.0);
     }
     expect(datasetLoss(net, XOR)).toBeGreaterThan(0.2);
+  });
+});
+
+describe('classificazione: softmax e cross-entropy', () => {
+  it('softmax dà probabilità positive con somma 1, anche con valori enormi', () => {
+    const p = softmax([1000, 1001, 999]);
+    expect(p.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+    expect(argmax(p)).toBe(1);
+    expect([...p].every((v) => v > 0 && Number.isFinite(v))).toBe(true);
+  });
+
+  it('impara a separare tre gruppi di punti', () => {
+    const rng = new Rng(3);
+    const centers = [[-1, -1], [1, -1], [0, 1]];
+    const data: Sample[] = Array.from({ length: 150 }, (_, i) => {
+      const c = i % 3;
+      return {
+        input: [centers[c]![0]! + rng.gaussian(0, 0.25), centers[c]![1]! + rng.gaussian(0, 0.25)],
+        target: [0, 1, 2].map((k) => (k === c ? 1 : 0)),
+      };
+    });
+    const net = createNetwork({ sizes: [2, 6, 3], activations: ['tanh', 'linear'] }, new Rng(4));
+    for (let epoch = 0; epoch < 300; epoch += 1) {
+      trainBatch(net, data, 0.5, softmaxCrossEntropy);
+    }
+    const correct = data.filter((s) => argmax(forward(net, s.input).output) === argmax(s.target)).length;
+    expect(correct / data.length).toBeGreaterThan(0.95);
   });
 });

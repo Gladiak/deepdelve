@@ -14,7 +14,7 @@ import { brainShape, mlpBrainFromGenome } from '../agent/brain.ts';
 import { createNetwork, encode, parameterCount } from '../nn/network.ts';
 import { deriveSeed, Rng } from '../rng.ts';
 import { evaluatePopulation, mapSeedsFor, mapsFor, type Evaluation } from '../sim/evaluate.ts';
-import { mutateInPlace, tournamentSelect, uniformCrossover } from './operators.ts';
+import { mutateInPlace, onePointCrossover, tournamentSelect, uniformCrossover } from './operators.ts';
 
 export interface Individual {
   readonly genome: Float64Array;
@@ -106,7 +106,8 @@ export class Population {
 
   /** Crea la generazione successiva a partire dagli individui già valutati e ordinati. */
   breed(): void {
-    const { POPULATION, ELITE, TOURNAMENT_K, MUT_RATE, MUT_SIGMA } = this.config.evolution;
+    const { POPULATION, ELITE, TOURNAMENT_K, MUT_RATE, MUT_SIGMA, CROSSOVER } = this.config.evolution;
+    const crossover = CROSSOVER === 'onePoint' ? onePointCrossover : uniformCrossover;
     const fitness = this.individuals.map((ind) => ind.fitness);
     const next: Individual[] = [];
 
@@ -116,7 +117,7 @@ export class Population {
     while (next.length < POPULATION) {
       const a = this.individuals[tournamentSelect(fitness, TOURNAMENT_K, this.rng)]!;
       const b = this.individuals[tournamentSelect(fitness, TOURNAMENT_K, this.rng)]!;
-      const child = uniformCrossover(a.genome, b.genome, this.rng);
+      const child = crossover(a.genome, b.genome, this.rng);
       mutateInPlace(child, MUT_RATE, MUT_SIGMA, this.rng);
       next.push({ genome: child, fitness: 0, evaluation: null });
     }

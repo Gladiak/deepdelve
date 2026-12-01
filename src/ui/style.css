@@ -404,3 +404,9 @@ label.file input {
 [hidden] {
   display: none !important;
 }
+
+#record[aria-pressed='true'] {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}

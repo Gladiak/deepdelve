@@ -6,7 +6,8 @@
  * come "fantasmi" semitrasparenti.
  */
 
-import { nearestGold, NEIGHBORS } from '../agent/sensors.ts';
+import { nearestGold, NEIGHBORS, viewOffsets } from '../agent/sensors.ts';
+import type { ViewMode } from '../config.ts';
 import { getTile, type Grid, type Point } from '../world/grid.ts';
 import { Tile } from '../world/tiles.ts';
 import { pointerPosition, setupCanvas } from './canvas.ts';
@@ -28,6 +29,9 @@ export interface MineOverlay {
   /** Mostra cosa "sente" il nano in questa posizione: i vicini e l'oro nel raggio. */
   readonly senseFrom?: Point;
   readonly senseRadius?: number;
+  /** Come vede il nano: celle della griglia o raggi (con la loro lunghezza). */
+  readonly senseView?: ViewMode;
+  readonly rayLength?: number;
   /** Crolli in arrivo: area e tick mancanti. */
   readonly collapses?: ReadonlyArray<{ readonly x: number; readonly y: number; readonly ticksLeft: number }>;
   readonly collapseRadius?: number;
@@ -86,7 +90,7 @@ export class MineView {
     }
 
     if (overlay.senseFrom) {
-      this.drawSenses(grid, overlay.senseFrom, overlay.senseRadius ?? 0);
+      this.drawSenses(grid, overlay.senseFrom, overlay.senseRadius ?? 0, overlay.senseView ?? 'grid3', overlay.rayLength ?? 8);
     }
 
     for (const c of overlay.collapses ?? []) {
@@ -177,12 +181,22 @@ export class MineView {
     }
   }
 
-  private drawSenses(grid: Grid, from: Point, radius: number): void {
+  private drawSenses(grid: Grid, from: Point, radius: number, view: ViewMode, rayLength: number): void {
     const { ctx, cell } = this;
     ctx.strokeStyle = 'rgba(120, 220, 255, 0.55)';
     ctx.lineWidth = 1;
-    for (const n of NEIGHBORS) {
-      ctx.strokeRect((from.x + n.dx) * cell + 0.5, (from.y + n.dy) * cell + 0.5, cell - 1, cell - 1);
+    if (view === 'rays') {
+      ctx.strokeStyle = 'rgba(120, 220, 255, 0.4)';
+      for (const n of NEIGHBORS) {
+        ctx.beginPath();
+        ctx.moveTo((from.x + 0.5) * cell, (from.y + 0.5) * cell);
+        ctx.lineTo((from.x + 0.5 + n.dx * rayLength) * cell, (from.y + 0.5 + n.dy * rayLength) * cell);
+        ctx.stroke();
+      }
+    } else {
+      for (const n of viewOffsets(view)) {
+        ctx.strokeRect((from.x + n.dx) * cell + 0.5, (from.y + n.dy) * cell + 0.5, cell - 1, cell - 1);
+      }
     }
     if (radius > 0) {
       ctx.setLineDash([3, 3]);

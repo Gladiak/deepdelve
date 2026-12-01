@@ -104,7 +104,19 @@ export const MAP: MapConfig = {
  */
 export type MemoryMode = 'none' | 'action' | 'hidden';
 
+/**
+ * Cosa vede il nano attorno a sé (fase 5, domande aperte di §9):
+ *   grid3 → le 8 celle vicine (vista 3×3), one-hot per cella
+ *   grid5 → le 24 celle della vista 5×5, one-hot per cella
+ *   rays  → 8 raggi (le direzioni dei vicini): per ogni raggio quanto spazio
+ *           libero c'è e quanto è vicina la prima cella di ogni categoria
+ */
+export type ViewMode = 'grid3' | 'grid5' | 'rays';
+
 export interface SensorConfig {
+  readonly VIEW: ViewMode;
+  /** Lunghezza dei raggi nella vista `rays`. */
+  readonly RAY_LENGTH: number;
   /** Raggio (distanza di Chebyshev) entro cui il nano "sente" l'oro. */
   readonly GOLD_SENSE_RADIUS: number;
   /** Categorie e input per acqua e crolli (fase 4). */
@@ -117,6 +129,8 @@ export interface SensorConfig {
 }
 
 export const SENSORS: SensorConfig = {
+  VIEW: 'grid3',
+  RAY_LENGTH: 8,
   GOLD_SENSE_RADIUS: 8,
   HAZARDS: false,
   FOOD_SENSE: false,
@@ -153,6 +167,7 @@ export interface EvolutionConfig {
   readonly EVAL_MAPS: number;
   /** Nani nella stessa miniera durante la valutazione (1 = ognuno da solo). */
   readonly COMPETITORS: number;
+  readonly CROSSOVER: 'uniform' | 'onePoint';
 }
 
 export const EVOLUTION: EvolutionConfig = {
@@ -165,6 +180,7 @@ export const EVOLUTION: EvolutionConfig = {
   MUT_SIGMA: 0.2,
   EVAL_MAPS: 4,
   COMPETITORS: 1,
+  CROSSOVER: 'uniform',
 };
 
 /** Pesi della fitness (DESIGN.md §5.3). */

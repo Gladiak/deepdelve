@@ -44,6 +44,12 @@
         </div>
 
         <div class="controls" data-show="evolve">
+          <label>Algoritmo
+            <select id="algorithm">
+              <option value="mlp">Rete a strati</option>
+              <option value="neat">NEAT</option>
+            </select>
+          </label>
           <label>Seed run <input id="run-seed" type="number" min="0" value="1" /></label>
           <button id="reset">Nuova run</button>
           <label class="check"><input type="checkbox" id="auto" checked /> Continua da sola</label>
@@ -63,7 +69,7 @@
         <div class="controls" data-show="champion">
           <label>Seed mappa <input id="map-seed" type="number" min="0" value="1" /></label>
           <button id="new-map">Nuova mappa</button>
-          <button id="load-alpha">Campione dello scenario</button>
+          <label>Genoma <select id="bundled"></select></label>
           <label class="check" title="Tutti i nani nella stessa miniera, a contendersi l'oro"><input type="checkbox" id="arena" /> Stessa miniera</label>
           <label class="file">Carica JSON <input type="file" id="load-file" accept=".json,application/json" /></label>
         </div>
@@ -72,6 +78,13 @@
           <label>Seed mappa <input id="manual-seed" type="number" min="0" value="1" /></label>
           <button id="manual-new">Nuova mappa</button>
           <span class="muted small">Frecce o WASD: muovi e scava · Spazio: fermo · R: ricomincia</span>
+        </div>
+        <div class="controls" data-show="manual">
+          <button id="record" aria-pressed="false" title="Registra le tue mosse per insegnarle a una rete">● Registra</button>
+          <span class="num" id="demo-count">0 mosse</span>
+          <button id="train-student" title="Addestra con la backpropagation una rete che imita le tue mosse">Addestra allievo</button>
+          <button id="save-demos">Salva partite</button>
+          <label class="file">Carica partite <input type="file" id="load-demos" accept=".json,application/json" /></label>
         </div>
 
         <div class="stats" id="dwarf-stats"></div>

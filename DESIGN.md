@@ -152,7 +152,7 @@ Totale parametri ≈ (35×12 + 12) + (12×5 + 5) = **497**.
 - `forward(net, input)` che restituisce anche le **attivazioni intermedie**, usate dalla visualizzazione
 - `backward(...)` e passo di gradient descent (fase 0; serve per capire le basi e per l'imitation learning in fase 5)
 - attivazioni: `tanh`, `sigmoid`, `relu` con le rispettive derivate
-- loss: MSE (e cross-entropy più avanti)
+- loss: MSE e, per la classificazione dell'imitation learning (fase 5), cross-entropy su softmax (`∂L/∂o = softmax(o) − target`)
 
 ---
 
@@ -240,7 +240,9 @@ Una mutazione più fine conserva meglio i comportamenti già trovati; più mappe
 Un selettore in alto sceglie lo **scenario** (classico o profondo, §3.5): evoluzione, campione e gioco usano le sue regole. La pagina ha tre modalità:
 - **Evoluzione:** il Worker evolve la popolazione; la vista rigioca i 10 migliori dell'ultima generazione sulla prima delle sue mappe. Con "Continua da sola" la generazione successiva parte quando la replica finisce
 - **Campione:** un genoma caricato da JSON (di default il campione dello scenario) su una mappa scelta per seed, affiancato ai 3 migliori dell'evoluzione in corso. Con **Stessa miniera** giocano tutti insieme (arena, cappucci colorati) e si contendono l'oro
-- **Gioca:** il nano si guida da tastiera (frecce/WASD, spazio, R); il pannello del cervello mostra cosa farebbe il campione nella stessa posizione
+- **Gioca:** il nano si guida da tastiera (frecce/WASD, spazio, R); il pannello del cervello mostra cosa farebbe il campione nella stessa posizione. Con **Registra** le tue mosse diventano esempi; **Addestra allievo** allena con la backpropagation una rete che le imita (fase 5) e la mette in arena. Le partite si salvano e ricaricano in JSON
+
+In **Evoluzione** si sceglie anche l'algoritmo: rete a strati fissi o **NEAT** (il pannello del cervello disegna allora il grafo con i neuroni nascosti nati dalle mutazioni). In **Campione** un menu elenca tutti i genomi inclusi in `genomes/` per lo scenario attivo.
 
 ### 6.1 Vista miniera
 - canvas con le tile colorate; ogni nano scava la propria copia della mappa, quindi la vista mostra la griglia del nano selezionato e gli altri come "fantasmi"
@@ -287,6 +289,13 @@ evolutionMine/
 │   ├── agent/
 │   │   ├── sensors.ts         # world → vettore di input
 │   │   └── brain.ts           # interfaccia Brain, rete a strati con memoria
+│   ├── learn/
+│   │   └── imitation.ts       # imitation learning: cloning, DAgger, addestramento a mini-batch
+│   ├── neat/
+│   │   ├── genome.ts          # geni, innovazioni, mutazioni, crossover, compatibilità
+│   │   ├── network.ts         # ordinamento topologico, attivazione, NeatBrain
+│   │   ├── population.ts      # specie, fitness condivisa, stagnazione
+│   │   └── file.ts            # formato JSON dei genomi NEAT
 │   ├── evo/
 │   │   ├── population.ts
 │   │   ├── operators.ts       # selezione, crossover, mutazione
@@ -308,7 +317,8 @@ evolutionMine/
 │   └── main.ts
 ├── scripts/
 │   ├── train.ts               # evoluzione da riga di comando (npm run train)
-│   └── compare.ts             # confronto tra genomi salvati (npm run compare)
+│   ├── compare.ts             # confronto tra genomi salvati (npm run compare)
+│   └── imitate.ts             # imitation learning da campione o da partite (npm run imitate)
 ├── genomes/
 │   ├── alpha-champion.json    # campione dello scenario classico
 │   └── deep-champion.json     # campione dello scenario profondo
@@ -389,23 +399,65 @@ Con 30–40 pepite per mappa e 4 nani la contesa è rara: conta l'efficienza per
 **Più generazioni contano più di tutto:** nel profondo, da 300 a 600 generazioni l'oro passa da 2.40 a 3.02. Il campione del profondo (`genomes/deep-champion.json`, seed 3, 1000 generazioni) raccoglie 3.08 ori per mappa su 60 mappe di prova, contro 5.35 del campione alpha nel classico.
 
 ### Fase 5 — Confronti (facoltativa)
-- [ ] NEAT (evoluzione della topologia)
-- [ ] imitation learning: registrazione delle partite manuali + training con backprop
-- [ ] confronto tra le strategie: chi scava meglio?
+- [x] NEAT (evoluzione della topologia): innovazioni, crossover allineato, speciazione con soglia adattiva, fitness condivisa, stagnazione; grafo nel pannello del cervello; `--algo neat` e selettore nella UI
+- [x] imitation learning: cross-entropy su softmax, behavior cloning e DAgger (`npm run imitate`), registrazione delle partite manuali e addestramento dell'allievo nella UI
+- [x] confronto tra le strategie (`npm run compare`, anche nella stessa miniera con `--versus`)
+- [x] domande aperte di §9: vista 5×5 e a raggi, crossover a un punto
+- ✅ completata
+
+**Il confronto.** 100 mappe di prova mai viste (seed 9000), prima ogni nano da solo, poi tutti insieme nella stessa miniera. Tutti i genomi sono in `genomes/` e si possono scegliere nella modalità Campione.
+
+*Scenario classico:*
+
+| Strategia | Come nasce | Costo | Oro da solo | Vita | Funghi | Oro insieme | Vittorie |
+|---|---|---|---|---|---|---|---|
+| rete casuale | pesi Xavier | — | 0.03 | 198 | 0.1 | 0.00 | 0 |
+| campione alpha | rete a strati 35→12→5, vista 3×3, 500 generazioni | ~1 min | 4.52 | 83 | 0.7 | 3.19 | 15 |
+| allievo dell'alpha | backprop: cloning + 2 giri di DAgger | ~5 s (più l'insegnante) | 4.48 | 78 | 0.6 | 3.55 | 20 |
+| NEAT | 500 generazioni, topologia libera (17 neuroni nascosti, 267 connessioni) | ~4 min | 2.83 | 106 | 0.5 | 2.59 | 10 |
+| **rete a raggi** | rete a strati, vista a raggi, 500 generazioni | ~2 min | **6.06** | **204** | **3.4** | **5.10** | **55** |
+
+*Scenario profondo:*
+
+| Strategia | Come nasce | Oro da solo | Morti in crolli | Oro insieme | Vittorie |
+|---|---|---|---|---|---|
+| rete casuale | — | 0.01 | 3% | 0.05 | 2 |
+| campione profondo | rete a strati 61→12→5, 1000 generazioni | 3.21 | 22% | 2.30 | 42 |
+| allievo del profondo | cloning + 2 giri di DAgger | 3.06 | 26% | 2.40 | 45 |
+| NEAT | 600 generazioni | 1.07 | 38% | 0.87 | 11 |
+
+**Chi scava meglio, e perché:**
+- **Cosa vede conta più di come impara.** A parità di rete e di algoritmo, la vista a raggi batte la 3×3 del 34% da sola e vince più della metà delle partite in miniera condivisa. Vedendo funghi e gallerie a distanza, il nano a raggi ha imparato a nutrirsi (3.4 funghi a partita) e vive più del doppio: è l'unico che a volte arriva vivo alla fine
+- **L'imitazione è il modo più economico di copiare una strategia, non di trovarne una nuova.** L'allievo raggiunge l'insegnante in pochi secondi di backprop invece di minuti di evoluzione, ma non lo supera: copia anche le sue abitudini. Il campione alpha non va mai a destra (0% delle mosse registrate), quindi l'allievo non ha nessun esempio di RIGHT da cui imparare. Il solo cloning perde un po' (4.06 contro 4.42 ori sulle mappe di prova di `npm run imitate`); DAgger recupera la differenza perché insegna anche cosa fare negli errori dell'allievo. In miniera condivisa l'allievo prende un po' più oro dell'insegnante: giocano quasi uguali, si contendono le stesse pepite e piccole differenze decidono chi arriva prima
+- **NEAT qui rende meno.** Parte già da 180–310 connessioni (ogni input a ogni azione): lo spazio da esplorare è grande, ogni generazione costa di più (grafo invece di moltiplicazioni tra matrici) e la speciazione divide 100 individui in gruppi piccoli. Con 8 specie l'oro scendeva a 2.18; con 2–3 specie la media era più alta (3.27) ma molto variabile tra i seed (1.50–5.15); con 4 specie (scelta finale) è più stabile (2.45–2.95). Nel profondo, con 61 input, la differenza con la rete a strati è netta. Il punto di forza di NEAT, reti piccole che crescono solo dove serve, si vedrebbe meglio partendo da reti sparse e con popolazioni più grandi (§9)
+- **Ottimizzazione:** l'attivazione delle reti NEAT con array invece di mappe è circa 3 volte più veloce (1.1 µs contro 3.2 µs per decisione)
+
+**Un bug trovato dal confronto:** nella stessa miniera tutti i nani ricevevano i sensori della configurazione della partita, quindi il nano a raggi riceveva input 3×3 (stessa lunghezza, nessun errore, significato sbagliato) e sembrava il peggiore (1.51 ori). Ora ogni nano di un `Match` ha la propria configurazione dei sensori; c'è un test.
 
 ---
 
 ## 9. Domande aperte
 
 Decise:
-- **vista 3×3** per le fasi 1–3; la 5×5 (96 input) diventa un esperimento di confronto in fase 5
-- **vista dall'alto**, senza gravità; la miniera "a sezione" è una possibile complicazione in fase 4
+- **vista dall'alto**, senza gravità: la miniera "a sezione" non è stata necessaria per avere complicazioni interessanti (acqua e crolli funzionano anche dall'alto)
 - **riuso da nodeDwarves**: progetti separati, si portano solo RNG, value noise e hash (vedi §2)
+- **vista 3×3, 5×5 o a raggi?** Provate in fase 5 (`SensorConfig.VIEW`, `npm run train -- --view …`), 300 generazioni, seed 1–3, campione su 20 mappe nuove:
+
+  | Vista | Input | Oro per mappa, classico | Oro per mappa, profondo |
+  |---|---|---|---|
+  | 3×3 (one-hot delle 8 vicine) | 35 / 61 | 3.87 | **2.40** |
+  | 5×5 (one-hot delle 24 celle) | 99 | 2.90 | — |
+  | raggi (8 direzioni: spazio libero e distanza della prima cella di ogni categoria) | 35 / 61 | **5.28** | 2.47 |
+
+  - **5×5:** più informazione ma tre volte gli input (1260 pesi solo nel primo strato): in 300 generazioni l'evoluzione non riesce a sfruttarla
+  - **raggi:** stessi input della 3×3 ma "vedono lontano" (8 celle) e in forma già riassunta: nel classico +36% di oro. Nel profondo il vantaggio sparisce, con più morti nei crolli: lì conta sapere *esattamente* cosa c'è nella cella accanto (roccia instabile, acqua), che il raggio mescola con il resto della direzione
+  - **decisione:** lo scenario classico resta 3×3 (è la base delle fasi 0–3 e del campione alpha); la vista a raggi è un'opzione, e il suo campione è incluso per il confronto (§8, fase 5). Il profondo resta 3×3
+- **crossover uniforme o a un punto?** Nel classico il crossover a un punto dà un po' più oro (4.17 contro 3.87), nel profondo molto meno (1.77 contro 2.40). Il crossover a un punto conserva blocchi di geni vicini, cioè i pesi in ingresso di uno stesso neurone: nella rete piccola aiuta, in quella da 809 pesi rompe più spesso combinazioni utili. **Decisione:** uniforme (`EvolutionConfig.CROSSOVER`)
 
 Ancora aperte:
-- sensori a raggi (distanza dalla prima cella di ogni tipo in 8 direzioni) come alternativa al vicinato? Da provare in fase 5
-- crossover uniforme o a un punto? Si usa l'uniforme; `onePointCrossover` è già implementato ma non ancora confrontato
 - i nani raramente imparano a scappare dai crolli: servirebbe un sensore con la *direzione* della via di fuga, o più generazioni?
+- NEAT con popolazioni più grandi (150–300) e reti iniziali sparse: la letteratura le usa, qui non sono state provate per tenere confrontabili i tempi
+- imitazione da partite umane: il flusso è pronto nella UI, ma servono partite giocate davvero (centinaia di mosse) per dire quanto bene un allievo impara da una persona
 
 ---
 

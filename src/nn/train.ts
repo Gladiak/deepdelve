@@ -54,6 +54,64 @@ export const mse: Loss = {
   },
 };
 
+/**
+ * softmax: trasforma valori qualsiasi in probabilità (positive, con somma 1).
+ *     p_i = e^{o_i} / Σ_j e^{o_j}
+ * Si sottrae il massimo prima dell'esponenziale: il risultato non cambia, ma
+ * si evita che e^{o} esploda (stabilità numerica).
+ */
+export function softmax(values: ArrayLike<number>): Vector {
+  let max = -Infinity;
+  for (let i = 0; i < values.length; i += 1) {
+    max = Math.max(max, values[i] as number);
+  }
+  const out = vector(values.length);
+  let sum = 0;
+  for (let i = 0; i < values.length; i += 1) {
+    out[i] = Math.exp((values[i] as number) - max);
+    sum += out[i] as number;
+  }
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = (out[i] as number) / sum;
+  }
+  return out;
+}
+
+/**
+ * Cross-entropy su softmax, per la classificazione ("quale azione?").
+ * Il target è il one-hot della classe giusta (o una distribuzione).
+ *
+ *     p = softmax(o),   L = -Σ_i t_i · log p_i
+ *     ∂L/∂o_i = p_i - t_i
+ *
+ * La derivata è sorprendentemente semplice: "quanto ho dato a ogni classe
+ * meno quanto avrei dovuto dare". Va usata con l'ultimo strato *lineare*:
+ * la softmax sta dentro la loss.
+ */
+export const softmaxCrossEntropy: Loss = {
+  name: 'softmax-cross-entropy',
+  value(output, target) {
+    assertSameLength(output, target);
+    const p = softmax(output);
+    let loss = 0;
+    for (let i = 0; i < p.length; i += 1) {
+      const t = target[i] as number;
+      if (t > 0) {
+        loss -= t * Math.log(Math.max(1e-12, p[i] as number));
+      }
+    }
+    return loss;
+  },
+  gradient(output, target) {
+    assertSameLength(output, target);
+    const p = softmax(output);
+    for (let i = 0; i < p.length; i += 1) {
+      p[i] = (p[i] as number) - (target[i] as number);
+    }
+    return p;
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Gradienti
 // ---------------------------------------------------------------------------

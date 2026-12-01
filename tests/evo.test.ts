@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { brainShape, mlpBrainFromGenome } from '../src/agent/brain.ts';
+import { brainShape, mlpBrainFromGenome, type Brain } from '../src/agent/brain.ts';
 import { readSensors, INPUT_LABELS, nearestGold, ENERGY_INPUT, GOLD_DX_INPUT, GOLD_DY_INPUT, sensorLayout } from '../src/agent/sensors.ts';
 import { BRAIN_SHAPE, DEEP_CONFIG, DEFAULT_SIM_CONFIG, INPUT_SIZE, SENSORS, WORLD, type SimConfig } from '../src/config.ts';
 import { computeFitness } from '../src/evo/fitness.ts';
@@ -251,5 +251,57 @@ describe('scenario profondo (fase 4)', () => {
     expect(loaded.scenario).toBe('deep');
     expect(loaded.config.sensors.MEMORY).toBe('action');
     expect(() => parseGenomeFile({ ...toGenomeFile(genome, brainShape(config), {}, 'deep', 'action'), memory: 'hidden' })).toThrow(/richiede/);
+  });
+});
+
+describe('viste alternative (fase 5)', () => {
+  it('5×5: 24 celle × 4 categorie', () => {
+    const layout = sensorLayout({ ...SENSORS, VIEW: 'grid5' });
+    expect(layout.size).toBe(24 * 4 + 3);
+    expect(layout.labels[0]).toBe('-2,-2:vuoto');
+  });
+
+  it('raggi: per direzione spazio libero e vicinanza della prima cella di ogni categoria', () => {
+    const config = { ...SENSORS, VIEW: 'rays' as const, RAY_LENGTH: 4 };
+    const layout = sensorLayout(config);
+    expect(layout.size).toBe(8 * 4 + 3); // libero, scav, oro, fungo
+    expect(layout.labels.slice(0, 4)).toEqual(['N→libero', 'N→scav', 'N→oro', 'N→fungo']);
+    // verso est: 2 celle libere, poi terra, poi oro a distanza 4
+    const world = createWorld(mapFromAscii([
+      '#########',
+      '#@..dg..#',
+      '#########',
+    ]));
+    const input = readSensors(world, world.dwarves[0]!, config);
+    const east = 2 * 4; // E è la terza direzione
+    expect(input[east]).toBeCloseTo(2 / 4); // libero
+    expect(input[east + 1]).toBeCloseTo((4 - 3 + 1) / 4); // terra a distanza 3
+    expect(input[east + 2]).toBeCloseTo((4 - 4 + 1) / 4); // oro a distanza 4
+    expect(input[east + 3]).toBe(0); // nessun fungo
+    // verso nord c'è subito il bedrock: tutto a zero
+    expect(Array.from(input.slice(0, 4))).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('partite con sensori diversi', () => {
+  it('nella stessa miniera ogni nano riceve l\'input nel proprio formato', () => {
+    const seen: Float64Array[][] = [[], []];
+    const spy = (k: number): Brain => ({
+      kind: 'mlp',
+      inputLabels: [],
+      reset: () => undefined,
+      think: (sensors) => {
+        seen[k]!.push(sensors);
+        return { action: 'IDLE', actionIndex: 4, outputs: new Float64Array(5), input: sensors, trace: { kind: 'graph', nodes: [], edges: [] } };
+      },
+    });
+    const map = mapFromAscii(['#########', '#@..dg..#', '#########']);
+    const rays = { ...SENSORS, VIEW: 'rays' as const, RAY_LENGTH: 4 };
+    const match = new Match(map, [spy(0), spy(1)], DEFAULT_SIM_CONFIG, [SENSORS, rays]);
+    match.step();
+    // le celle vicine non cambiano dopo un tick fermo: confrontiamo solo quelle (l'energia sì)
+    expect(Array.from(seen[0]![0]!.slice(0, 32))).toEqual(Array.from(readSensors(match.world, match.dwarf(0), SENSORS).slice(0, 32)));
+    expect(seen[1]![0]![2 * 4]).toBeCloseTo(2 / 4); // raggio est: 2 celle libere
+    expect(seen[0]![0]![2 * 4]).toBe(1); // vista 3×3: la cella a est è vuota
   });
 });

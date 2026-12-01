@@ -166,7 +166,7 @@ export class BrainView {
 
   private layout(nodes: GraphNode[]): void {
     const columns = Math.max(...nodes.map((n) => n.column)) + 1;
-    const xs = columns === 3 ? [118, 250, 332] : Array.from({ length: columns }, (_, c) => 118 + (234 * c) / Math.max(1, columns - 1));
+    const xs = columns === 3 ? [118, 250, 332] : Array.from({ length: columns }, (_, c) => 118 + (214 * c) / Math.max(1, columns - 1));
     const usable = this.height - TOP * 2;
     for (let c = 0; c < columns; c += 1) {
       const column = nodes.filter((n) => n.column === c);

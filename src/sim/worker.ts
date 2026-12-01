@@ -7,8 +7,9 @@
  */
 
 import { scenarioConfig } from '../config.ts';
-import { Population, type GenerationResult } from '../evo/population.ts';
-import type { WorkerRequest, WorkerResponse } from './protocol.ts';
+import { Population } from '../evo/population.ts';
+import { NeatPopulation } from '../neat/population.ts';
+import type { TopGenome, WorkerRequest, WorkerResponse } from './protocol.ts';
 
 interface WorkerScope {
   postMessage(message: WorkerResponse): void;
@@ -17,7 +18,7 @@ interface WorkerScope {
 
 const scope = self as unknown as WorkerScope;
 
-let population: Population | null = null;
+let population: Population | NeatPopulation | null = null;
 /** Ogni `run`, `stop` o `init` incrementa il token: un ciclo con un token vecchio si ferma. */
 let token = 0;
 
@@ -30,7 +31,7 @@ async function run(generations: number, topCount: number): Promise<void> {
   }
   token += 1;
   const myToken = token;
-  let last: GenerationResult | null = null;
+  let last: ReturnType<Population['step']> | ReturnType<NeatPopulation['step']> | null = null;
   try {
     for (let g = 0; g < generations && myToken === token; g += 1) {
       last = pop.step();
@@ -42,7 +43,12 @@ async function run(generations: number, topCount: number): Promise<void> {
       scope.postMessage({
         type: 'done',
         stats: last.stats,
-        top: last.ranked.slice(0, topCount).map((ind) => ({ genome: Array.from(ind.genome), fitness: ind.fitness })),
+        top: last.ranked.slice(0, topCount).map(
+          (ind): TopGenome =>
+            ind.genome instanceof Float64Array
+              ? { kind: 'mlp', genome: Array.from(ind.genome), fitness: ind.fitness }
+              : { kind: 'neat', neat: ind.genome, fitness: ind.fitness },
+        ),
         stopped: myToken !== token,
       });
     }
@@ -56,7 +62,10 @@ scope.onmessage = (event) => {
   switch (message.type) {
     case 'init':
       token += 1;
-      population = new Population(message.runSeed, scenarioConfig(message.scenario));
+      population =
+        message.algorithm === 'neat'
+          ? new NeatPopulation(message.runSeed, scenarioConfig(message.scenario))
+          : new Population(message.runSeed, scenarioConfig(message.scenario));
       scope.postMessage({ type: 'ready', runSeed: message.runSeed, scenario: message.scenario });
       break;
     case 'run':

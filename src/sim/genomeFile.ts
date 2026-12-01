@@ -3,7 +3,7 @@
  * nano si può riprodurre, confrontare e condividere.
  */
 
-import { BRAIN_SHAPE, SCENARIOS, scenarioConfig, type MemoryMode, type ScenarioId, type SimConfig } from '../config.ts';
+import { BRAIN_SHAPE, SCENARIOS, scenarioConfig, type MemoryMode, type ScenarioId, type SimConfig, type ViewMode } from '../config.ts';
 import { brainShape } from '../agent/brain.ts';
 import type { ActivationName } from '../nn/activations.ts';
 import { parameterCount, type NetworkShape } from '../nn/network.ts';
@@ -26,6 +26,8 @@ export interface GenomeFile {
   readonly scenario?: ScenarioId;
   /** Memoria usata (se diversa da quella dello scenario cambia la forma della rete). */
   readonly memory?: MemoryMode;
+  /** Vista usata (fase 5); assente = quella dello scenario. */
+  readonly view?: ViewMode;
   readonly shape: NetworkShape;
   readonly genome: number[];
   readonly meta: GenomeMeta;
@@ -46,12 +48,14 @@ export function toGenomeFile(
   meta: GenomeMeta = {},
   scenario: ScenarioId = 'classic',
   memory: MemoryMode = scenarioConfig(scenario).sensors.MEMORY,
+  view: ViewMode = scenarioConfig(scenario).sensors.VIEW,
 ): GenomeFile {
   return {
     format: GENOME_FORMAT,
     version: GENOME_VERSION,
     scenario,
     memory,
+    view,
     shape: { sizes: [...shape.sizes], activations: [...shape.activations] },
     genome: Array.from(genome),
     meta,
@@ -102,7 +106,11 @@ export function parseGenomeFile(data: unknown): LoadedGenome {
   if (!['none', 'action', 'hidden'].includes(memory)) {
     throw new Error(`Memoria sconosciuta: ${String(memory)}`);
   }
-  const config: SimConfig = { ...base, sensors: { ...base.sensors, MEMORY: memory } };
+  const view = file.view ?? base.sensors.VIEW;
+  if (!['grid3', 'grid5', 'rays'].includes(view)) {
+    throw new Error(`Vista sconosciuta: ${String(view)}`);
+  }
+  const config: SimConfig = { ...base, sensors: { ...base.sensors, MEMORY: memory, VIEW: view } };
   const expected = brainShape(config);
   if (!sameShape(cleanShape, expected)) {
     throw new Error(

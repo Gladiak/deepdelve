@@ -15,9 +15,9 @@
  * aggiunge "nani vicini". La memoria non è un sensore: la aggiunge il cervello.
  */
 
-import { SENSORS, type SensorConfig } from '../config.ts';
+import { SENSORS, type SensorConfig, type ViewMode } from '../config.ts';
 import { getTile, type Grid, type Point } from '../world/grid.ts';
-import { senseCategories, senseCategory, Tile } from '../world/tiles.ts';
+import { isPassable, senseCategories, senseCategory, Tile } from '../world/tiles.ts';
 import { inCollapseZone, type Dwarf, type World } from '../world/world.ts';
 
 /** Vicini in senso orario partendo da nord (y cresce verso il basso). */
@@ -31,6 +31,27 @@ export const NEIGHBORS = [
   { dx: -1, dy: 0, label: 'O' },
   { dx: -1, dy: -1, label: 'NO' },
 ] as const;
+
+/** Celle osservate nelle viste a griglia, riga per riga, senza il centro. */
+export function viewOffsets(view: ViewMode): ReadonlyArray<{ dx: number; dy: number; label: string }> {
+  if (view === 'grid3' || view === 'rays') {
+    return NEIGHBORS;
+  }
+  const cells: Array<{ dx: number; dy: number; label: string }> = [];
+  for (let dy = -2; dy <= 2; dy += 1) {
+    for (let dx = -2; dx <= 2; dx += 1) {
+      if (dx !== 0 || dy !== 0) {
+        cells.push({ dx, dy, label: `${dx},${dy}` });
+      }
+    }
+  }
+  return cells;
+}
+
+/** Categorie lungo un raggio: "libero" (spazio percorribile) + quelle diverse da "vuoto". */
+function rayCategories(categories: readonly string[]): string[] {
+  return ['libero', ...categories.filter((c) => c !== 'vuoto')];
+}
 
 /** Dove sta ogni input nel vettore: dipende dalla configurazione dei sensori. */
 export interface SensorLayout {
@@ -50,7 +71,10 @@ export interface SensorLayout {
 
 export function sensorLayout(config: SensorConfig = SENSORS): SensorLayout {
   const categories = senseCategories(config.HAZARDS);
-  const labels = NEIGHBORS.flatMap((n) => categories.map((c) => `${n.label}:${c}`));
+  const labels =
+    config.VIEW === 'rays'
+      ? NEIGHBORS.flatMap((n) => rayCategories(categories).map((c) => `${n.label}→${c}`))
+      : viewOffsets(config.VIEW).flatMap((n) => categories.map((c) => `${n.label}:${c}`));
   const energy = labels.push('energia') - 1;
   const goldDx = labels.push('oro dx') - 1;
   const goldDy = labels.push('oro dy') - 1;
@@ -85,12 +109,16 @@ export function readSensors(world: World, dwarf: Dwarf, config: SensorConfig = S
   const input = new Float64Array(layout.size);
   const perCell = layout.categories.length;
 
-  NEIGHBORS.forEach((n, i) => {
-    const category = senseCategory(getTile(world.grid, dwarf.x + n.dx, dwarf.y + n.dy), config.HAZARDS);
-    if (category >= 0) {
-      input[i * perCell + category] = 1;
-    }
-  });
+  if (config.VIEW === 'rays') {
+    readRays(world.grid, dwarf, config, layout.categories, input);
+  } else {
+    viewOffsets(config.VIEW).forEach((n, i) => {
+      const category = senseCategory(getTile(world.grid, dwarf.x + n.dx, dwarf.y + n.dy), config.HAZARDS);
+      if (category >= 0) {
+        input[i * perCell + category] = 1;
+      }
+    });
+  }
 
   input[layout.energy] = Math.min(1, dwarf.energy / world.config.START_ENERGY);
 
@@ -125,6 +153,42 @@ export function readSensors(world: World, dwarf: Dwarf, config: SensorConfig = S
     input[layout.dwarves] = Math.min(1, near / 3);
   }
   return input;
+}
+
+/**
+ * Vista a raggi: per ognuna delle 8 direzioni, fino a RAY_LENGTH celle o al bedrock.
+ *   libero        → celle percorribili consecutive dalla prima, / RAY_LENGTH
+ *   ogni categoria → (R - d + 1) / R per la prima cella di quella categoria a distanza d
+ *                    (1 se adiacente, 0 se non c'è); il raggio "vede attraverso" la
+ *                    roccia, come il senso dell'oro
+ */
+function readRays(grid: Grid, from: Point, config: SensorConfig, categories: readonly string[], out: Float64Array): void {
+  const R = config.RAY_LENGTH;
+  const rayCats = rayCategories(categories);
+  const perRay = rayCats.length;
+  NEIGHBORS.forEach((n, i) => {
+    const base = i * perRay;
+    let free = 0;
+    let blocked = false;
+    for (let d = 1; d <= R; d += 1) {
+      const tile = getTile(grid, from.x + n.dx * d, from.y + n.dy * d);
+      if (tile === Tile.BEDROCK) {
+        break;
+      }
+      if (!blocked && isPassable(tile)) {
+        free += 1;
+      } else {
+        blocked = true;
+      }
+      const category = senseCategory(tile, config.HAZARDS);
+      const name = categories[category];
+      const slot = name === undefined || name === 'vuoto' ? -1 : rayCats.indexOf(name);
+      if (slot > 0 && out[base + slot] === 0) {
+        out[base + slot] = (R - d + 1) / R;
+      }
+    }
+    out[base] = free / R;
+  });
 }
 
 /**
