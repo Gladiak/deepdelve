@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidelines for anyone (people or AI coding agents) working on Deep Delve. The design, rules and experiments live in [DESIGN.md](DESIGN.md); how to run things is in [README.md](README.md).
+Guidelines for anyone (people or AI coding agents) working on Deep Delve. The design, rules and experiments live in [DESIGN.md](DESIGN.md); how to run things is in the [technical guide](docs/TECHNICAL.md); the [README](README.md) presents the project.
 
 ## Git: commits, pushes and releases
 

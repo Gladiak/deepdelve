@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Clan, type HistoryPoint } from '../src/delve/clan.ts';
-import { chooseItem, COUNCIL, councilTurn, currentContext, emptyKnowledge, estimate, experienceLine, RULES_VERSION } from '../src/delve/council.ts';
+import { chooseItem, COUNCIL, councilTurn, currentContext, emptyKnowledge, estimate, experienceLine, fittedTrend, RULES_VERSION, type Trial } from '../src/delve/council.ts';
 import { createDelveHost, type HostResponse } from '../src/delve/host.ts';
 import { knowledgePath, loadKnowledge, saveKnowledge } from '../src/delve/save.ts';
 
@@ -92,8 +92,8 @@ describe('the clan council', () => {
     saveKnowledge(k, path);
     const back = loadKnowledge(path);
     expect(back).toEqual(k);
-    expect(estimate(back, 'drowned', 'waterSmell').value).toBeCloseTo(0.3);
-    expect(estimate(back, 'energy', 'memory').value).toBeCloseTo(0.07); // from other contexts, counts less
+    expect(estimate(back, 'drowned', 'waterSmell').value).toBeCloseTo(0.15); // one verdict counts half
+    expect(estimate(back, 'energy', 'memory').value).toBeCloseTo(0.1 * 0.7 * (2 / 3)); // other contexts ×0.7, two verdicts ×2/3
     expect(loadKnowledge(join(dir, 'missing.json')).judged).toBe(0);
     rmSync(dir, { recursive: true });
   });
@@ -185,3 +185,58 @@ describe('the council\'s experience ages and can be forgotten', () => {
     rmSync(dir, { recursive: true });
   });
 });
+
+describe('cleaner verdicts', () => {
+  it('the trend is the slope of a fitted line', () => {
+    const rising = Array.from({ length: 20 }, (_, g) => ({ g, value: 0.2 + 0.01 * g }));
+    expect(fittedTrend(rising, 40)).toBeCloseTo(0.3); // +1 point per generation, capped at 0.3 per window
+    const flat = Array.from({ length: 20 }, (_, g) => ({ g, value: g % 2 ? 0.3 : 0.2 }));
+    expect(Math.abs(fittedTrend(flat, 40))).toBeLessThan(0.05);
+  });
+
+  it('while the clan improves on its own the council waits', () => {
+    const clan = Clan.create(8);
+    clan.history = [];
+    for (let i = 0; i < 30; i += 1) withHistory(clan, 1, 0.05 + 0.01 * i, 0, i); // +1 point per generation
+    clan.gold = 100_000;
+    expect(councilTurn(clan, emptyKnowledge()).bought).toBe(false);
+    // stuck for long on the level: it buys anyway
+    clan.history = [];
+    for (let i = 0; i < COUNCIL.STUCK_AFTER; i += 1) withHistory(clan, 1, 0.05 + 0.002 * i, 0, i);
+    expect(councilTurn(clan, emptyKnowledge()).bought).toBe(true);
+  });
+
+  it('judges on the exam when there are enough exams', () => {
+    const clan = Clan.create(9);
+    clan.history = [];
+    const point = (g: number, arrived: number, exam?: number): HistoryPoint => ({
+      g, level: 1, best: 0, mean: 0, arrive: arrived, income: 0,
+      outcomes: { arrived, energy: 1 - arrived, drowned: 0, collapse: 0, timeout: 0 },
+      ...(exam !== undefined ? { exam } : {}),
+    });
+    for (let g = 0; g < 40; g += 1) clan.history.push(point(g, 0.2, g % 5 === 4 ? 0.3 : undefined));
+    clan.generation = 40;
+    clan.gold = 100_000;
+    const k = emptyKnowledge();
+    councilTurn(clan, k);
+    expect(clan.trial?.signal).toBe('exam');
+    expect(clan.trial?.before.skill).toBeCloseTo(0.3);
+    for (let g = 40; g < 80; g += 1) clan.history.push(point(g, 0.2, g % 5 === 4 ? 0.6 : undefined)); // exam up, training flat
+    clan.generation = 80;
+    clan.autoShop = false;
+    councilTurn(clan, k);
+    expect(clan.chronicle.at(-1)!.text).toContain('exam 30% → 60%');
+    expect(k.overall[Object.keys(k.overall)[0] as keyof typeof k.overall]!.mean).toBeCloseTo(0.3);
+  });
+
+  it('a trial saved by the previous version is dropped, not misjudged', () => {
+    const clan = Clan.create(10);
+    clan.trial = { item: 'memory', context: 'energy', generation: 0, level: 1, before: { arrived: 0.2, cause: 0.8 }, trend: 0 } as unknown as Trial;
+    clan.autoShop = false;
+    const k = emptyKnowledge();
+    expect(councilTurn(clan, k).learned).toBe(false);
+    expect(clan.trial).toBeNull();
+    expect(k.judged).toBe(0);
+  });
+});
+

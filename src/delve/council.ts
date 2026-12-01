@@ -14,10 +14,17 @@
  *      afford after keeping the gold for the next descent. A small bonus for
  *      items tried less often (UCB) makes it try new things now and then;
  *   3. trial: after a purchase it watches the next TRIAL_WINDOW generations
- *      and compares the arrivals at the ladder (and the cause of death it
- *      wanted to fix) with the TRIAL_WINDOW before, minus the trend the clan
- *      already had: the clan improves on its own too, and that is not the
- *      item's merit. The result updates the estimate.
+ *      and compares the clan's skill (the exam, i.e. the best 10, when there
+ *      are enough exams; otherwise the arrivals of the whole clan) and the
+ *      cause of death it wanted to fix with the TRIAL_WINDOW before, minus the
+ *      trend the clan already had (a straight line fitted on the window
+ *      before): the clan improves on its own too, and that is not the item's
+ *      merit. The result updates the estimate.
+ *
+ * To keep the verdicts readable it buys mainly when the clan is *stuck* (no
+ * clear upward trend): that is when an item is needed, and when its effect
+ * stands out from the clan's own progress. Estimates resting on few verdicts
+ * are trusted less (n / (n + 1) of their value).
  *
  * The estimates are the council's *experience* and live in a file of their
  * own (saves/knowledge.json) shared by every clan: a new clan starts from
@@ -41,7 +48,13 @@ export const CONTEXT_TEXT: Readonly<Record<Context, string>> = {
 
 export const COUNCIL = {
   /** Generations compared before and after a purchase. */
-  TRIAL_WINDOW: 30,
+  TRIAL_WINDOW: 40,
+  /** Exams needed on each side of a trial to judge on the exam (one every 5 generations). */
+  MIN_EXAMS: 3,
+  /** The clan counts as improving on its own (no purchase) above this skill trend per window. */
+  PLATEAU: 0.08,
+  /** ...but after this many generations on a level it buys anyway. */
+  STUCK_AFTER: 150,
   /** If the clan descends earlier, a trial with at least this many generations still counts. */
   MIN_AFTER: 10,
   /** No purchase in the first generations on a level: the "before" must be measured. */
@@ -64,8 +77,9 @@ export const COUNCIL = {
  * re-tests them instead of trusting them.
  *   1: the first council.
  *   2: each layer mutates on its own scale (the second layer stopped breaking).
+ *   3: verdicts on the exam with a fitted trend, purchases on plateaus.
  */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 /** How much an estimate from older rules still counts. */
 export const STALE_WEIGHT = 0.5;
@@ -105,17 +119,49 @@ export function parseKnowledge(data: unknown): Knowledge {
   return { format: 'deep-delve-knowledge', version: 1, contexts: k.contexts ?? {}, overall: k.overall ?? {}, judged: k.judged ?? 0 };
 }
 
+/** What a trial is judged on: the exam (the best 10) or the arrivals of the whole clan in training. */
+export type Signal = 'exam' | 'training';
+
 /** A purchase being judged (saved with the clan). */
 export interface Trial {
   readonly item: ItemId;
   readonly context: Context;
   readonly generation: number;
   readonly level: number;
-  /** Arrivals and the context's cause of death in the window before. */
-  readonly before: { readonly arrived: number; readonly cause: number };
-  /** How much the arrivals were already improving on their own, over one window. */
+  readonly signal: Signal;
+  /** In the window before: the skill on the signal, the training arrivals and the context's cause of death. */
+  readonly before: { readonly skill: number; readonly arrived: number; readonly cause: number };
+  /** How much the clan was already improving on its own over one window: on the signal and on training arrivals. */
   readonly trend: number;
+  readonly trendTraining: number;
 }
+
+/**
+ * Slope of the straight line that best fits (g, value), times `span`
+ * generations: how much the values change on their own over a window.
+ */
+export function fittedTrend(points: ReadonlyArray<{ g: number; value: number }>, span: number): number {
+  if (points.length < 3) return 0;
+  const n = points.length;
+  const mg = points.reduce((s, p) => s + p.g, 0) / n;
+  const mv = points.reduce((s, p) => s + p.value, 0) / n;
+  let num = 0;
+  let den = 0;
+  for (const p of points) {
+    num += (p.g - mg) * (p.value - mv);
+    den += (p.g - mg) ** 2;
+  }
+  return den === 0 ? 0 : Math.max(-0.3, Math.min(0.3, (num / den) * span));
+}
+
+/** The clan's skill over some history points: the exams if there are enough, otherwise the training arrivals. */
+function skillOf(points: readonly HistoryPoint[], minExams: number): { signal: Signal; series: Array<{ g: number; value: number }> } {
+  const exams = points.filter((p) => p.exam !== undefined).map((p) => ({ g: p.g, value: p.exam! }));
+  if (exams.length >= minExams) return { signal: 'exam', series: exams };
+  return { signal: 'training', series: points.map((p) => ({ g: p.g, value: p.outcomes!.arrived })) };
+}
+
+const mean = (series: ReadonlyArray<{ value: number }>): number => series.reduce((s, p) => s + p.value, 0) / Math.max(1, series.length);
 
 function frontierPoints(clan: Clan, level = clan.frontier): HistoryPoint[] {
   return clan.history.filter((p) => p.level === level && p.outcomes);
@@ -129,7 +175,6 @@ export function currentContext(clan: Clan): Context | null {
   return CONTEXTS.reduce((best, c) => (o[c] > o[best] ? c : best), CONTEXTS[0]!);
 }
 
-/** The council's estimate for an item in a context, and how many judged purchases it rests on. */
 /**
  * The council's estimate for an item in a context. An estimate made under
  * older rules (`isStale`) counts half and as if it had never been tried, so
@@ -137,8 +182,11 @@ export function currentContext(clan: Clan): Context | null {
  * of being trusted forever or thrown away.
  */
 export function estimate(knowledge: Knowledge, context: Context, item: ItemId): { value: number; n: number; from: 'context' | 'overall' | 'prior'; stale: boolean } {
+  // few verdicts are trusted less: n / (n + 1) of the average (one verdict counts half)
   const read = (e: Estimate, weight: number, from: 'context' | 'overall') =>
-    isStale(e) ? { value: e.mean * weight * STALE_WEIGHT, n: 0, from, stale: true } : { value: e.mean * weight, n: e.n, from, stale: false };
+    isStale(e)
+      ? { value: e.mean * weight * STALE_WEIGHT, n: 0, from, stale: true }
+      : { value: e.mean * weight * (e.n / (e.n + 1)), n: e.n, from, stale: false };
   const local = knowledge.contexts[context]?.[item];
   if (local && local.n > 0) return read(local, 1, 'context');
   const overall = knowledge.overall[item];
@@ -200,20 +248,23 @@ export function councilTurn(clan: Clan, knowledge: Knowledge): CouncilReport {
   let learned = false;
   if (clan.trial) learned = judgeTrial(clan, knowledge);
   if (!clan.autoShop) return { learned, bought: false };
+  if (clan.trial) return { learned, bought: false };
+  const onLevel = frontierPoints(clan);
+  const points = onLevel.slice(-COUNCIL.TRIAL_WINDOW);
+  const skill = skillOf(points, COUNCIL.MIN_EXAMS);
+  const trend = fittedTrend(skill.series, COUNCIL.TRIAL_WINDOW);
+  // the clan is still improving on its own: wait, unless it has been on this level for long
+  if (trend > COUNCIL.PLATEAU && onLevel.length < COUNCIL.STUCK_AFTER) return { learned, bought: false };
   const choice = chooseItem(clan, knowledge);
   if (!choice) return { learned, bought: false };
-  const points = frontierPoints(clan).slice(-COUNCIL.TRIAL_WINDOW);
   const before = averageOutcomes(points)!;
-  const half = Math.floor(points.length / 2);
-  const early = averageOutcomes(points.slice(0, half))?.arrived ?? before.arrived;
-  const late = averageOutcomes(points.slice(half))?.arrived ?? before.arrived;
   const item = shopItem(choice.item);
   const why = choice.stale
     ? 'its old estimate comes from earlier rules: testing it again'
     : choice.from === 'context'
       ? `when ${CONTEXT_TEXT[choice.context]} it gained ${signed(choice.value)} over ${choice.n} ${choice.n === 1 ? 'try' : 'tries'}`
       : choice.from === 'overall'
-        ? `it gained ${signed(choice.value / COUNCIL.GLOBAL_WEIGHT)} in other situations (${choice.n} ${choice.n === 1 ? 'try' : 'tries'})`
+        ? `in other situations it gained about ${signed(choice.value / COUNCIL.GLOBAL_WEIGHT)} (${choice.n} ${choice.n === 1 ? 'try' : 'tries'})`
         : 'trying it for the first time';
   const result = clan.buy(choice.item, `The council buys ${item.name} (${choice.cost} ♦) because ${CONTEXT_TEXT[choice.context]}: ${why}.`);
   if (!result.ok) return { learned, bought: false };
@@ -222,9 +273,13 @@ export function councilTurn(clan: Clan, knowledge: Knowledge): CouncilReport {
     context: choice.context,
     generation: clan.generation,
     level: clan.frontier,
-    before: { arrived: before.arrived, cause: before[choice.context] },
-    // the arrivals were already changing by (late − early) every half window: twice that over a window
-    trend: Math.max(-0.2, Math.min(0.2, 2 * (late - early))),
+    signal: skill.signal,
+    before: { skill: mean(skill.series), arrived: before.arrived, cause: before[choice.context] },
+    trend,
+    trendTraining: fittedTrend(
+      points.map((p) => ({ g: p.g, value: p.outcomes!.arrived })),
+      COUNCIL.TRIAL_WINDOW,
+    ),
   };
   return { learned, bought: true };
 }
@@ -232,20 +287,31 @@ export function councilTurn(clan: Clan, knowledge: Knowledge): CouncilReport {
 /** Judges the running trial if it is over; true if the knowledge changed. */
 function judgeTrial(clan: Clan, knowledge: Knowledge): boolean {
   const trial = clan.trial!;
+  if (trial.signal === undefined) {
+    clan.trial = null; // a trial saved by an older version: judged differently, dropped
+    return false;
+  }
   const after = clan.history.filter((p) => p.level === trial.level && p.g >= trial.generation && p.outcomes);
   const left = clan.frontier !== trial.level;
   if (after.length < COUNCIL.TRIAL_WINDOW && !left) return false; // still watching
   clan.trial = null;
   if (after.length < COUNCIL.MIN_AFTER) return false; // the clan went down too soon to tell
-  const o = averageOutcomes(after.slice(0, COUNCIL.TRIAL_WINDOW)) as Outcomes;
-  const arrivedGain = o.arrived - trial.before.arrived;
+  const window = after.slice(0, COUNCIL.TRIAL_WINDOW);
+  const o = averageOutcomes(window) as Outcomes;
+  // judged on the exam if it was measured that way and there are enough exams after; else on training arrivals
+  const afterSkill = skillOf(window, trial.signal === 'exam' ? Math.max(2, COUNCIL.MIN_EXAMS - 1) : Infinity);
+  const onExam = trial.signal === 'exam' && afterSkill.signal === 'exam';
+  const skillGain = onExam ? mean(afterSkill.series) - trial.before.skill - trial.trend : o.arrived - trial.before.arrived - trial.trendTraining;
   const causeDrop = trial.before.cause - o[trial.context];
-  const gain = arrivedGain + COUNCIL.CAUSE_WEIGHT * causeDrop - trial.trend;
+  const gain = skillGain + COUNCIL.CAUSE_WEIGHT * causeDrop;
   update(knowledge, trial.context, trial.item, gain);
   const item = shopItem(trial.item);
+  const measured = onExam
+    ? `exam ${pct(trial.before.skill)} → ${pct(mean(afterSkill.series))}`
+    : `arrivals ${pct(trial.before.arrived)} → ${pct(o.arrived)}`;
   clan.event(
     'learned',
-    `The council judges ${item.name} after ${Math.min(after.length, COUNCIL.TRIAL_WINDOW)} generations: arrivals ${pct(trial.before.arrived)} → ${pct(o.arrived)}, ${causeName(trial.context)} ${pct(trial.before.cause)} → ${pct(o[trial.context])}; ${signed(gain)} beyond the trend.`,
+    `The council judges ${item.name} after ${window.length} generations: ${measured}, ${causeName(trial.context)} ${pct(trial.before.cause)} → ${pct(o[trial.context])}; ${signed(gain)} beyond the trend.`,
   );
   return true;
 }

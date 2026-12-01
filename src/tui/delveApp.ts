@@ -20,7 +20,7 @@ import { ACTIONS, type Action } from '../config.ts';
 import { explain } from '../agent/explain.ts';
 import { Clan, EXAM_ATTEMPTS, examNeeded, learnedSignals, type ChronicleEvent, type Demo, type EventKind } from '../delve/clan.ts';
 import { delveShape } from '../delve/grow.ts';
-import { clanView, type ClanView, type HostRequest, type HostResponse } from '../delve/host.ts';
+import { clanView, PACE, type ClanView, type HostRequest, type HostResponse } from '../delve/host.ts';
 import { generateLevel, MECHANIC_FROM, MIN_MAP, type Level, type MapSize } from '../delve/levels.ts';
 import { delveBrain, DelveRun } from '../delve/run.ts';
 import { ladderSensed, readDelveSensors, senseRadius } from '../delve/senses.ts';
@@ -348,6 +348,14 @@ export class DelveApp {
     return { run, names, race: Boolean(race), ...(race ? { raceWith: race } : {}), variant: this.variant % EXAM_VARIANTS_SHOWN, finishedAt: null, found: false };
   }
 
+  /** One tick on stage; the ladder becomes visible once a dwarf senses it (or takes it). */
+  private stepShow(show: Showcase): void {
+    show.run.step();
+    if (!show.found && show.run.world.dwarves.some((d) => d.escaped || ladderSensed(d, show.run.level.ladder, show.run.radius))) {
+      show.found = true;
+    }
+  }
+
   /**
    * The stage follows the window: when the free space changes, the game on
    * stage restarts at the new size (a lesson keeps its recorded moves).
@@ -377,12 +385,7 @@ export class DelveApp {
           this.accumulator += dt * (SPEEDS[this.speedIndex] ?? 6);
           const ticks = Math.min(200, Math.floor(this.accumulator));
           this.accumulator -= ticks;
-          for (let i = 0; i < ticks && !show.run.done; i += 1) {
-            show.run.step();
-            if (!show.found && show.run.world.dwarves.some((d) => d.escaped || ladderSensed(d, show.run.level.ladder, show.run.radius))) {
-              show.found = true;
-            }
-          }
+          for (let i = 0; i < ticks && !show.run.done; i += 1) this.stepShow(show);
         } else if (show.finishedAt === null) {
           show.finishedAt = Date.now();
           this.accumulator = 0;
@@ -662,7 +665,7 @@ export class DelveApp {
     };
 
     if (compact) line(`Infinite mine · level ${view.frontier} · ? help`, C.title, true);
-    const pace = this.paused ? 'paused' : this.turbo ? `turbo ${this.gensPerSecond.toFixed(1)} gen/s` : `${this.gensPerSecond > 0 ? this.gensPerSecond.toFixed(1) : '…'} gen/s`;
+    const pace = this.paused ? 'paused' : this.turbo ? `turbo ${this.gensPerSecond.toFixed(1)} gen/s` : `${this.gensPerSecond > 0 ? this.gensPerSecond.toFixed(1) : PACE} gen/s`;
     line(`Level ${view.frontier} · generation ${view.generation} · ${pace}`, C.title, true);
     const mechanics = (Object.entries(MECHANIC_FROM) as Array<[string, number]>).filter(([, from]) => view.frontier >= from).map(([m]) => m);
     line(mechanics.length > 0 ? `hazards: ${mechanics.join(', ')}` : 'hazards: none, just rock', C.muted);
@@ -916,7 +919,7 @@ export class DelveApp {
     const layout = stageLayout(width, height);
     if (layout) this.stageSize = layout.map;
     this.showcase = this.newShowcase();
-    for (let i = 0; i < ticks; i += 1) this.showcase?.run.step();
+    for (let i = 0; i < ticks && this.showcase && !this.showcase.run.done; i += 1) this.stepShow(this.showcase);
     return this.draw(width, height).render();
   }
 }
