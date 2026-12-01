@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Deep Delve</title>
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <h1>Deep Delve</h1>
+        <span class="tag" id="version"></span>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Modalità">
+        <button class="tab" role="tab" data-mode="evolve" aria-selected="true">Evoluzione</button>
+        <button class="tab" role="tab" data-mode="champion" aria-selected="false">Campione</button>
+        <button class="tab" role="tab" data-mode="manual" aria-selected="false">Gioca</button>
+      </nav>
+    </header>
+
+    <main class="layout">
+      <section class="panel mine-panel">
+        <div class="panel-head">
+          <h2 id="mine-title">Miniera</h2>
+          <span class="muted" id="mine-sub"></span>
+        </div>
+        <canvas id="mine" aria-label="Miniera"></canvas>
+
+        <div class="controls" data-show="evolve champion">
+          <button id="play" class="primary">▶ Play</button>
+          <button id="step" title="Avanza di un tick">Passo</button>
+          <label class="speed">Velocità
+            <input type="range" id="speed" min="0" max="7" value="4" />
+            <span id="speed-label" class="num"></span>
+          </label>
+          <button id="save" title="Scarica il genoma del nano selezionato">Salva JSON</button>
+        </div>
+
+        <div class="controls" data-show="evolve">
+          <label>Seed run <input id="run-seed" type="number" min="0" value="1" /></label>
+          <button id="reset">Nuova run</button>
+          <label class="check"><input type="checkbox" id="auto" checked /> Continua da sola</label>
+          <button id="next-gen" title="Valuta una generazione e mostra i migliori">+1 gen</button>
+          <label>Turbo
+            <select id="turbo-n">
+              <option>10</option>
+              <option selected>50</option>
+              <option>100</option>
+              <option>300</option>
+            </select>
+          </label>
+          <button id="turbo">Turbo</button>
+          <button id="stop" disabled>Stop</button>
+        </div>
+
+        <div class="controls" data-show="champion">
+          <label>Seed mappa <input id="map-seed" type="number" min="0" value="1" /></label>
+          <button id="new-map">Nuova mappa</button>
+          <button id="load-alpha">Campione alpha</button>
+          <label class="file">Carica JSON <input type="file" id="load-file" accept=".json,application/json" /></label>
+        </div>
+
+        <div class="controls" data-show="manual">
+          <label>Seed mappa <input id="manual-seed" type="number" min="0" value="1" /></label>
+          <button id="manual-new">Nuova mappa</button>
+          <span class="muted">Frecce o WASD: muovi e scava · Spazio: fermo · R: ricomincia</span>
+        </div>
+
+        <div class="stats" id="dwarf-stats"></div>
+        <ol class="roster" id="roster" data-show="evolve champion"></ol>
+        <p class="muted small" id="message" role="status"></p>
+      </section>
+
+      <section class="panel brain-panel">
+        <div class="panel-head">
+          <h2>Cervello</h2>
+          <div class="segmented" role="group" aria-label="Archi">
+            <button data-edges="contributions" aria-pressed="true" title="peso × attivazione in ingresso: cosa spinge la decisione adesso">contributi</button>
+            <button data-edges="weights" aria-pressed="false" title="il valore dei pesi">pesi</button>
+          </div>
+        </div>
+        <p class="muted small" id="brain-sub"></p>
+        <canvas id="brain" aria-label="Rete neurale del nano selezionato"></canvas>
+        <p class="small hover-info" id="brain-info">&nbsp;</p>
+      </section>
+
+      <section class="panel chart-panel">
+        <div class="panel-head">
+          <h2>Fitness per generazione</h2>
+          <span class="muted" id="chart-sub"></span>
+        </div>
+        <canvas id="chart" aria-label="Grafico della fitness"></canvas>
+        <dl class="summary" id="gen-summary"></dl>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
