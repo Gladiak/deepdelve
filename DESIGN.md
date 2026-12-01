@@ -63,8 +63,10 @@ Non si riusano il renderer (terminale), il formato mappe (biomi, griglie di stri
 | `BEDROCK` (bordo) | no | — | invalicabile |
 | `GOLD` (oro) | dopo scavo | 3 | +1 oro, diventa `EMPTY` |
 | `MUSHROOM` (fungo) | sì | 0 | +energia, scompare |
+| `WATER` (acqua, fase 4) | sì | — (non si scava) | +`WATER_COST` per tick; oltre `DROWN_TICKS` tick consecutivi si annega |
+| `UNSTABLE` (roccia instabile, fase 4) | dopo scavo | 2 | diventa `EMPTY` e dopo `COLLAPSE_DELAY` tick **crolla** |
 
-Più avanti (fase 4): `WATER` (rallenta o annega), `UNSTABLE` (crollo dopo N tick se scavato sotto).
+Le due celle della fase 4 compaiono solo nello scenario **profondo** (§3.5).
 
 Vista **dall'alto**, senza gravità (vedi §9).
 
@@ -81,6 +83,12 @@ Vista **dall'alto**, senza gravità (vedi §9).
 
 **Tick fermo** (per `IDLE_PENALTY`): un tick in cui il nano non si è spostato **e** non ha scavato.
 
+**Regole della fase 4:**
+- **acqua:** si attraversa pagando `WATER_COST` in più a ogni tick passato in acqua; dopo più di `DROWN_TICKS` (4) tick consecutivi il nano annega. L'acqua è statica: niente allagamenti (vedi §8, fase 4)
+- **crolli:** scavare una roccia instabile costa poco, ma alla fine del tick `scavo + COLLAPSE_DELAY` (3) le celle vuote nel raggio `COLLAPSE_RADIUS` (1) diventano detriti (`DIRT`) e ogni nano nell'area muore. Chi scava ha 3 mosse per allontanarsi di 2 celle
+- **più nani nella stessa miniera:** percepiscono tutti il mondo prima che qualcuno agisca; poi le azioni si applicano in un ordine che ruota a ogni tick (nessuno è sempre il primo). Non si bloccano a vicenda; l'oro scavato da uno non c'è più per gli altri
+- ogni nano morto ha una causa: `energia`, `annegato` o `crollo`
+
 ### 3.4 Generazione della mappa
 - bordo di `BEDROCK` largo 1 cella
 - interno: value noise frattale (portato da nodeDwarves) decide tra `EMPTY` (gallerie), `DIRT` e `ROCK`, con soglie in `config.ts`
@@ -89,6 +97,22 @@ Vista **dall'alto**, senza gravità (vedi §9).
 - stessa mappa (stesso seed) per tutti gli individui di una generazione, così la fitness è confrontabile
 
 Nella fase 2 ogni nano viene valutato **da solo** sulla propria copia della mappa, per una fitness pulita. La competizione nella stessa miniera arriva nella fase 4.
+
+Nello scenario profondo, dopo le gallerie:
+- **pozze d'acqua:** un secondo campo di noise; il 6% delle celle interne con il valore più basso diventa acqua (fuori dalla caverna di partenza)
+- **roccia instabile:** ogni cella solida accanto all'oro lo diventa con probabilità 0.3 (il rischio sta vicino al premio), più un 3% di celle solide a caso
+- questi passi usano seed derivati e non toccano lo stream dell'RNG principale: le mappe dello scenario classico restano identiche a quelle dell'alpha
+
+### 3.5 Scenari
+Uno scenario è una configurazione completa con un nome (`SCENARIOS` in `config.ts`). Un genoma salvato ricorda il suo scenario e la sua memoria, perché da questi dipende la forma della rete.
+
+| | Classico (fasi 0–3) | Profondo (fase 4) |
+|---|---|---|
+| Celle | terra, roccia, oro, funghi | + acqua, roccia instabile |
+| Sensori | 35 | 56 (+ acqua/instabile nel one-hot, direzione del fungo, "in acqua", "pericolo", "nani vicini") |
+| Memoria | nessuna | azione precedente (5 input) |
+| Rete | 35 → 12 → 5 (497 parametri) | 61 → 12 → 5 (809 parametri) |
+| Campione incluso | `genomes/alpha-champion.json` | `genomes/deep-champion.json` |
 
 ---
 
@@ -101,6 +125,15 @@ Rete feed-forward completamente connessa: **input → hidden (tanh) → output (
 - 8 celle circostanti (vista 3×3) × one-hot su 4 categorie (`vuoto/attraversabile`, `scavabile`, `oro`, `fungo`) = 32. Il `BEDROCK` è il vettore di soli zeri
 - energia residua normalizzata [0, 1] (`energia / START_ENERGY`, troncata a 1)
 - direzione dell'oro più vicino entro un raggio `GOLD_SENSE_RADIUS` (R = 8, distanza di Chebyshev): `dx / R`, `dy / R` in [-1, 1], oppure (0, 0) se non c'è oro nel raggio
+
+Nello scenario **profondo** (fase 4) gli input diventano 56 più la memoria:
+- one-hot su 6 categorie (+ `acqua`, `instab`) = 48
+- energia, `oro dx`, `oro dy`
+- `fungo dx`, `fungo dy`: direzione del fungo più vicino entro R (aggiunto dopo gli esperimenti: senza, i nani trovavano i funghi solo per caso)
+- `in acqua` = tick consecutivi in acqua / `DROWN_TICKS`
+- `pericolo` = 1 se il nano è nell'area di un crollo in arrivo
+- `nani vicini` = altri nani vivi entro 3 celle, / 3, troncato a 1
+- **memoria:** l'azione del tick precedente in one-hot (`prima:UP`…). L'alternativa `hidden` (rete di Elman: le 12 attivazioni nascoste del tick precedente) è disponibile ma ha reso meno (§8)
 
 **Hidden:** 12 neuroni, `tanh`
 
@@ -144,12 +177,28 @@ Totale parametri ≈ (35×12 + 12) + (12×5 + 5) = **497**.
 fitness = GOLD_WEIGHT * oro
         + EXPLORE_WEIGHT * celle_uniche_visitate
         - IDLE_PENALTY * tick_fermo
+        + SURVIVAL_WEIGHT * tick_vissuti      (fase 4, default 0)
 ```
 
 Rischi di reward hacking da tenere d'occhio:
 - **nani immobili** per conservare energia → serve la penalità per l'inattività
 - **oscillazione avanti-indietro** → l'esplorazione conta solo le celle *uniche*
 - **overfitting della mappa** → mappa nuova a ogni generazione, e fitness **media su `EVAL_MAPS` mappe** (2 all'inizio) per ridurre il rumore del grafico
+
+**Premiare la sopravvivenza?** I campioni sono "avidi": scavano oro anche nella roccia e muoiono presto (vita media 60–70 tick su 500). Prova con `SURVIVAL_WEIGHT` (300 generazioni, seed 1–3, campione su 20 mappe nuove):
+
+| Scenario | `SURVIVAL_WEIGHT` | Oro per mappa | Vita media | Funghi mangiati |
+|---|---|---|---|---|
+| classico | 0 | 3.87 | 67 | ~0.3 |
+| classico | 0.02 | 3.18 | 76 | — |
+| classico | 0.05 | 3.67 | 101 | — |
+| profondo | 0 | 2.40 | 62 | 0.3 |
+| profondo | 0.05 | 2.07 | 240 | 3.6 |
+
+- **pro:** con il premio i nani vivono 3–4 volte di più, mangiano funghi e sembrano più "nani"
+- **contro:** raccolgono meno oro, che è l'obiettivo; il comportamento lungo è anche più lento da guardare
+
+**Decisione:** `SURVIVAL_WEIGHT = 0`. Resta configurabile (`npm run train -- --survival 0.05`) per chi vuole nani prudenti.
 
 ### 5.4 Parametri iniziali
 
@@ -188,9 +237,9 @@ Una mutazione più fine conserva meglio i comportamenti già trovati; più mappe
 
 ## 6. Visualizzazione
 
-La pagina ha tre modalità:
+Un selettore in alto sceglie lo **scenario** (classico o profondo, §3.5): evoluzione, campione e gioco usano le sue regole. La pagina ha tre modalità:
 - **Evoluzione:** il Worker evolve la popolazione; la vista rigioca i 10 migliori dell'ultima generazione sulla prima delle sue mappe. Con "Continua da sola" la generazione successiva parte quando la replica finisce
-- **Campione:** un genoma caricato da JSON (di default il *campione alpha* in `genomes/alpha-champion.json`) su una mappa scelta per seed, affiancato al migliore dell'evoluzione in corso
+- **Campione:** un genoma caricato da JSON (di default il campione dello scenario) su una mappa scelta per seed, affiancato ai 3 migliori dell'evoluzione in corso. Con **Stessa miniera** giocano tutti insieme (arena, cappucci colorati) e si contendono l'oro
 - **Gioca:** il nano si guida da tastiera (frecce/WASD, spazio, R); il pannello del cervello mostra cosa farebbe il campione nella stessa posizione
 
 ### 6.1 Vista miniera
@@ -237,13 +286,14 @@ evolutionMine/
 │   │   └── world.ts           # stato + applicazione delle azioni
 │   ├── agent/
 │   │   ├── sensors.ts         # world → vettore di input
-│   │   └── dwarf.ts           # input → rete → azione
+│   │   └── brain.ts           # interfaccia Brain, rete a strati con memoria
 │   ├── evo/
 │   │   ├── population.ts
 │   │   ├── operators.ts       # selezione, crossover, mutazione
 │   │   └── fitness.ts
 │   ├── sim/
-│   │   ├── evaluate.ts        # Episode (una partita) + valutazione di un genoma
+│   │   ├── evaluate.ts        # Match (una partita, uno o più nani) + valutazione
+│   │   ├── brainFile.ts       # da un file JSON a un cervello pronto a giocare
 │   │   ├── replay.ts          # più nani sulla stessa mappa, per la UI
 │   │   ├── analysis.ts        # misure di comportamento ("va verso l'oro?")
 │   │   ├── genomeFile.ts      # formato JSON dei genomi
@@ -257,9 +307,11 @@ evolutionMine/
 │   │   └── style.css
 │   └── main.ts
 ├── scripts/
-│   └── train.ts               # evoluzione da riga di comando (npm run train)
+│   ├── train.ts               # evoluzione da riga di comando (npm run train)
+│   └── compare.ts             # confronto tra genomi salvati (npm run compare)
 ├── genomes/
-│   └── alpha-champion.json    # campione distribuito con l'alpha
+│   ├── alpha-champion.json    # campione dello scenario classico
+│   └── deep-champion.json     # campione dello scenario profondo
 ├── tests/
 │   ├── rng.test.ts            # riproducibilità, distribuzioni
 │   ├── nn.test.ts             # XOR, gradienti numerici vs analitici
@@ -303,9 +355,38 @@ evolutionMine/
 - **Fatto quando:** guardando un nano si capisce *perché* si muove in quel modo — ✅ prima versione: con gli archi in modalità *contributi* si vede quali input (es. `oro dx`, `E:scav`) spingono l'azione scelta. Da rivalutare usandola
 
 ### Fase 4 — Complicazioni
-- [ ] acqua, crolli
-- [ ] più nani nella stessa miniera (competizione per l'oro)
-- [ ] memoria: input ricorrenti (gli output/hidden del tick precedente)
+- [x] acqua (si annega), roccia instabile che crolla, con test delle regole
+- [x] più nani nella stessa miniera: percezione simultanea, ordine a rotazione, valutazione a gruppi (`COMPETITORS`), arena nella UI
+- [x] memoria: azione precedente o strato nascosto precedente (rete di Elman), configurabile
+- [x] scenari (classico/profondo) e campione del profondo
+- ✅ completata. Le scelte, con gli esperimenti che le motivano (300 generazioni, seed 1–3, campione su 20 mappe nuove, salvo dove indicato):
+
+**Acqua statica o che allaga?** Statica. *Pro:* regola semplice, leggibile dai sensori, valutazione veloce. *Contro:* niente allagamenti emergenti. Un'acqua che si espande quando si scava accanto renderebbe la mappa dipendente dalla storia, più difficile da imparare con una vista 3×3.
+
+**Crolli: come si interpreta "scavato sotto" in una vista dall'alto?** Il crollo parte dalla roccia instabile scavata, con un ritardo che lascia il tempo di scappare. *Pro:* un rischio evitabile e un input chiaro (`pericolo`). *Contro:* il nano deve imparare a scappare, cosa che accade poco: nel profondo il 20–40% delle partite finisce in un crollo.
+
+**Memoria:**
+
+| Memoria | Oro per mappa (senza sensore funghi) | Oro per mappa (con sensore funghi) |
+|---|---|---|
+| nessuna | 1.75 | 2.08 |
+| azione precedente | 2.13 | **2.40** |
+| strato nascosto precedente (Elman) | 1.60 | 1.88 |
+
+L'azione precedente costa solo 5 input e aiuta a non oscillare; lo stato nascosto aggiunge 12 input e 144 pesi, e in 300 generazioni non ripaga (più parametri da ottimizzare, più crolli: 40–65%). **Decisione:** memoria `action` nel profondo.
+
+**Sensore dei funghi:** aggiunto perché senza i nani mangiavano in media 0.1–0.3 funghi (li vedevano solo se adiacenti). Migliora tutte le varianti di memoria (+0.3 ori). I funghi mangiati restano pochi: il ritorno arriva solo dopo, e la selezione premia di più l'oro subito.
+
+**Competizione in addestramento?** Valutare i nani a gruppi di 4 nella stessa miniera, 600 generazioni:
+
+| Addestramento | Oro da solo | Oro tutti insieme (4 nani, 60 mappe) |
+|---|---|---|
+| da solo | 3.02 | 2.11–2.47, più vittorie |
+| a gruppi di 4 | 2.63 | 1.62–1.95 |
+
+Con 30–40 pepite per mappa e 4 nani la contesa è rara: conta l'efficienza personale, e i gruppi casuali aggiungono solo rumore alla fitness. **Decisione:** `COMPETITORS = 1` per l'addestramento; la competizione resta configurabile (`--competitors 4`) e visibile nell'arena della UI.
+
+**Più generazioni contano più di tutto:** nel profondo, da 300 a 600 generazioni l'oro passa da 2.40 a 3.02. Il campione del profondo (`genomes/deep-champion.json`, seed 3, 1000 generazioni) raccoglie 3.08 ori per mappa su 60 mappe di prova, contro 5.35 del campione alpha nel classico.
 
 ### Fase 5 — Confronti (facoltativa)
 - [ ] NEAT (evoluzione della topologia)
@@ -324,7 +405,7 @@ Decise:
 Ancora aperte:
 - sensori a raggi (distanza dalla prima cella di ogni tipo in 8 direzioni) come alternativa al vicinato? Da provare in fase 5
 - crossover uniforme o a un punto? Si usa l'uniforme; `onePointCrossover` è già implementato ma non ancora confrontato
-- il campione alpha è "avido": scava oro anche nella roccia e spesso muore presto (nessun premio per sopravvivere). È un comportamento coerente con la fitness attuale: va bene così, o la fitness deve premiare anche la sopravvivenza?
+- i nani raramente imparano a scappare dai crolli: servirebbe un sensore con la *direzione* della via di fuga, o più generazioni?
 
 ---
 

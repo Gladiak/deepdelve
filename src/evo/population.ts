@@ -10,9 +10,10 @@
  */
 
 import { DEFAULT_SIM_CONFIG, type SimConfig } from '../config.ts';
+import { brainShape, mlpBrainFromGenome } from '../agent/brain.ts';
 import { createNetwork, encode, parameterCount } from '../nn/network.ts';
 import { deriveSeed, Rng } from '../rng.ts';
-import { evaluateGenome, mapSeedsFor, mapsFor, type Evaluation } from '../sim/evaluate.ts';
+import { evaluatePopulation, mapSeedsFor, mapsFor, type Evaluation } from '../sim/evaluate.ts';
 import { mutateInPlace, tournamentSelect, uniformCrossover } from './operators.ts';
 
 export interface Individual {
@@ -52,14 +53,15 @@ export class Population {
     this.config = config;
     this.rng = new Rng(deriveSeed(runSeed, 'evolution'));
     const size = config.evolution.POPULATION;
-    const expected = parameterCount(config.brain);
+    const shape = brainShape(config);
+    const expected = parameterCount(shape);
     this.individuals = [];
     for (let i = 0; i < size; i += 1) {
       const given = initialGenomes[i];
       if (given && given.length !== expected) {
         throw new RangeError(`Genoma iniziale di ${given.length} parametri, attesi ${expected}`);
       }
-      const genome = given ? given.slice() : encode(createNetwork(config.brain, this.rng));
+      const genome = given ? given.slice() : encode(createNetwork(shape, this.rng));
       this.individuals.push({ genome, fitness: 0, evaluation: null });
     }
   }
@@ -68,10 +70,17 @@ export class Population {
   evaluate(): GenerationResult {
     const { EVAL_MAPS } = this.config.evolution;
     const maps = mapsFor(this.runSeed, this.generation, this.config);
-    for (const individual of this.individuals) {
-      individual.evaluation = evaluateGenome(individual.genome, maps, this.config);
+    const evaluations = evaluatePopulation(
+      (i) => mlpBrainFromGenome(this.individuals[i]!.genome, this.config),
+      this.individuals.length,
+      maps,
+      this.config,
+      deriveSeed(this.runSeed, 'groups', this.generation),
+    );
+    this.individuals.forEach((individual, i) => {
+      individual.evaluation = evaluations[i]!;
       individual.fitness = individual.evaluation.fitness;
-    }
+    });
     // ordinamento stabile: a parità di fitness resta l'ordine precedente (elite prima)
     this.individuals = this.individuals
       .map((individual, index) => ({ individual, index }))

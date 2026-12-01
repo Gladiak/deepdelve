@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { readSensors, INPUT_LABELS, nearestGold, ENERGY_INPUT, GOLD_DX_INPUT, GOLD_DY_INPUT } from '../src/agent/sensors.ts';
-import { BRAIN_SHAPE, DEFAULT_SIM_CONFIG, INPUT_SIZE, WORLD, type SimConfig } from '../src/config.ts';
+import { brainShape, mlpBrainFromGenome } from '../src/agent/brain.ts';
+import { readSensors, INPUT_LABELS, nearestGold, ENERGY_INPUT, GOLD_DX_INPUT, GOLD_DY_INPUT, sensorLayout } from '../src/agent/sensors.ts';
+import { BRAIN_SHAPE, DEEP_CONFIG, DEFAULT_SIM_CONFIG, INPUT_SIZE, SENSORS, WORLD, type SimConfig } from '../src/config.ts';
 import { computeFitness } from '../src/evo/fitness.ts';
 import { mutateInPlace, onePointCrossover, tournamentSelect, uniformCrossover } from '../src/evo/operators.ts';
 import { Population } from '../src/evo/population.ts';
 import { createNetwork, encode } from '../src/nn/network.ts';
 import { Rng } from '../src/rng.ts';
-import { Episode, evaluateGenome, mapsFor } from '../src/sim/evaluate.ts';
+import { evaluateGenome, evaluatePopulation, mapsFor, Match } from '../src/sim/evaluate.ts';
 import { parseGenomeFile, toGenomeFile } from '../src/sim/genomeFile.ts';
 import { createWorld } from '../src/world/world.ts';
 import { mapFromAscii } from './helpers.ts';
@@ -46,11 +47,11 @@ describe('sensori', () => {
       '#....g...#',
       '##########',
     ]));
-    const input = readSensors(world, world.dwarves[0]!, { GOLD_SENSE_RADIUS: 8 });
+    const input = readSensors(world, world.dwarves[0]!, { ...SENSORS, GOLD_SENSE_RADIUS: 8 });
     expect(input[GOLD_DX_INPUT]).toBeCloseTo(4 / 8);
     expect(input[GOLD_DY_INPUT]).toBeCloseTo(2 / 8);
 
-    const blind = readSensors(world, world.dwarves[0]!, { GOLD_SENSE_RADIUS: 3 });
+    const blind = readSensors(world, world.dwarves[0]!, { ...SENSORS, GOLD_SENSE_RADIUS: 3 });
     expect(blind[GOLD_DX_INPUT]).toBe(0);
     expect(blind[GOLD_DY_INPUT]).toBe(0);
   });
@@ -122,15 +123,16 @@ describe('valutazione', () => {
     expect(evaluateGenome(genome, maps).fitness).toBe(evaluateGenome(genome, maps).fitness);
   });
 
-  it('un episodio termina entro MAX_TICKS e registra le attivazioni', () => {
+  it('una partita termina entro MAX_TICKS e registra le attivazioni', () => {
     const genome = encode(createNetwork(BRAIN_SHAPE, new Rng(11)));
-    const episode = Episode.fromGenome(genome, mapsFor(1, 0)[0]!);
-    const first = episode.step();
-    expect(first?.decision.forward.activations).toHaveLength(3);
-    episode.run();
-    expect(episode.done).toBe(true);
-    expect(episode.world.tick).toBeLessThanOrEqual(WORLD.MAX_TICKS);
-    expect(episode.step()).toBeNull();
+    const match = new Match(mapsFor(1, 0)[0]!, [mlpBrainFromGenome(genome, DEFAULT_SIM_CONFIG)]);
+    expect(match.step()).toBe(true);
+    const trace = match.last[0]!.decision.trace;
+    expect(trace.kind === 'mlp' && trace.forward.activations).toHaveLength(3);
+    match.run();
+    expect(match.done).toBe(true);
+    expect(match.world.tick).toBeLessThanOrEqual(WORLD.MAX_TICKS);
+    expect(match.step()).toBe(false);
   });
 });
 
@@ -192,5 +194,62 @@ describe('file del genoma', () => {
     expect(() => parseGenomeFile({ format: 'altro' })).toThrow(/Formato/);
     const file = toGenomeFile(new Float64Array(497), BRAIN_SHAPE);
     expect(() => parseGenomeFile({ ...file, genome: [1, 2, 3] })).toThrow(/parametri/);
+  });
+});
+
+describe('scenario profondo (fase 4)', () => {
+  it('sensori: 6 categorie per vicino + energia, oro, fungo, acqua, pericolo, nani vicini', () => {
+    const layout = sensorLayout(DEEP_CONFIG.sensors);
+    expect(layout.size).toBe(8 * 6 + 3 + 2 + 3);
+    expect(layout.labels.slice(-3)).toEqual(['in acqua', 'pericolo', 'nani vicini']);
+  });
+
+  it('la forma del cervello include la memoria', () => {
+    expect(brainShape(DEFAULT_SIM_CONFIG).sizes).toEqual([35, 12, 5]);
+    expect(brainShape(DEEP_CONFIG).sizes).toEqual([56 + 5, 12, 5]);
+    const hidden = { ...DEEP_CONFIG, sensors: { ...DEEP_CONFIG.sensors, MEMORY: 'hidden' as const } };
+    expect(brainShape(hidden).sizes).toEqual([56 + 12, 12, 5]);
+  });
+
+  it('memoria "hidden": lo stesso input dà uscite diverse se il passato è diverso, reset la cancella', () => {
+    const config = { ...DEEP_CONFIG, sensors: { ...DEEP_CONFIG.sensors, MEMORY: 'hidden' as const } };
+    const genome = encode(createNetwork(brainShape(config), new Rng(21)));
+    const brain = mlpBrainFromGenome(genome, config);
+    const sensors = new Float64Array(56).fill(0.3);
+    const first = Array.from(brain.think(sensors).outputs);
+    const second = Array.from(brain.think(sensors).outputs);
+    expect(second).not.toEqual(first);
+    brain.reset();
+    expect(Array.from(brain.think(sensors).outputs)).toEqual(first);
+  });
+
+  it('memoria "action": la mossa precedente rientra come one-hot', () => {
+    const config = { ...DEEP_CONFIG, sensors: { ...DEEP_CONFIG.sensors, MEMORY: 'action' as const } };
+    const brain = mlpBrainFromGenome(encode(createNetwork(brainShape(config), new Rng(22))), config);
+    const sensors = new Float64Array(56);
+    const d1 = brain.think(sensors);
+    const d2 = brain.think(sensors);
+    expect(Array.from(d1.input.slice(56))).toEqual([0, 0, 0, 0, 0]);
+    expect(d2.input[56 + d1.actionIndex]).toBe(1);
+  });
+
+  it('competizione: ogni individuo gioca una partita per mappa, in gruppi riproducibili', () => {
+    const config: SimConfig = { ...DEEP_CONFIG, evolution: { ...DEEP_CONFIG.evolution, COMPETITORS: 4, EVAL_MAPS: 2 } };
+    const genomes = Array.from({ length: 8 }, (_, i) => encode(createNetwork(brainShape(config), new Rng(100 + i))));
+    const maps = mapsFor(3, 0, config);
+    const run = () => evaluatePopulation((i) => mlpBrainFromGenome(genomes[i]!, config), 8, maps, config, 42);
+    const a = run();
+    expect(a).toHaveLength(8);
+    expect(a.every((e) => e.perMap.length === 2)).toBe(true);
+    expect(run().map((e) => e.fitness)).toEqual(a.map((e) => e.fitness));
+  });
+
+  it('salva e ricarica un genoma del profondo con la sua memoria', () => {
+    const config = DEEP_CONFIG;
+    const genome = encode(createNetwork(brainShape(config), new Rng(5)));
+    const loaded = parseGenomeFile(JSON.parse(JSON.stringify(toGenomeFile(genome, brainShape(config), {}, 'deep', 'action'))));
+    expect(loaded.scenario).toBe('deep');
+    expect(loaded.config.sensors.MEMORY).toBe('action');
+    expect(() => parseGenomeFile({ ...toGenomeFile(genome, brainShape(config), {}, 'deep', 'action'), memory: 'hidden' })).toThrow(/richiede/);
   });
 });

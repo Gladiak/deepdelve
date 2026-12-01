@@ -3,11 +3,12 @@
  * I genomi viaggiano come array di numeri (serializzabili con structured clone).
  */
 
+import type { ScenarioId } from '../config.ts';
 import type { GenerationStats } from '../evo/population.ts';
 
 export type WorkerRequest =
   /** Nuova run: popolazione casuale con questo seed. */
-  | { readonly type: 'init'; readonly runSeed: number }
+  | { readonly type: 'init'; readonly runSeed: number; readonly scenario: ScenarioId }
   /** Evolvi `generations` generazioni, poi manda i migliori. */
   | { readonly type: 'run'; readonly generations: number; readonly topCount: number }
   /** Interrompe un `run` in corso alla fine della generazione corrente. */
@@ -19,7 +20,7 @@ export interface TopGenome {
 }
 
 export type WorkerResponse =
-  | { readonly type: 'ready'; readonly runSeed: number }
+  | { readonly type: 'ready'; readonly runSeed: number; readonly scenario: ScenarioId }
   /** Inviato dopo ogni generazione valutata (per il grafico). */
   | { readonly type: 'generation'; readonly stats: GenerationStats }
   /** Fine di un `run`: i migliori dell'ultima generazione valutata, dal primo in giù. */

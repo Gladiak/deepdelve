@@ -2,61 +2,81 @@
  * Evoluzione da riga di comando, senza rendering (Node 24 esegue TypeScript direttamente).
  *
  *   npm run train -- --generations 200 --seed 1 --out genomes/best.json
+ *   npm run train -- --scenario deep --memory action --competitors 4
  *
- * Stampa le statistiche ogni `--every` generazioni e salva il genoma migliore
- * dell'ultima generazione valutata.
+ * Stampa le statistiche ogni `--every` generazioni e alla fine confronta, su
+ * mappe mai viste, il migliore della prima generazione con il campione
+ * dell'ultima (il migliore, sulle mappe nuove, tra gli elite).
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
-import { DEFAULT_SIM_CONFIG, type SimConfig } from '../src/config.ts';
+import { brainShape, mlpBrainFromGenome } from '../src/agent/brain.ts';
+import { SCENARIOS, scenarioConfig, type MemoryMode, type ScenarioId, type SimConfig } from '../src/config.ts';
 import { Population, type GenerationResult } from '../src/evo/population.ts';
-import { deriveSeed } from '../src/rng.ts';
-import { goldSeeking } from '../src/sim/analysis.ts';
-import { evaluateGenome } from '../src/sim/evaluate.ts';
+import { behaviorReport, formatReport } from '../src/sim/analysis.ts';
+import { evaluateGenome, testMaps } from '../src/sim/evaluate.ts';
 import { toGenomeFile } from '../src/sim/genomeFile.ts';
-import { generateMap } from '../src/world/mapgen.ts';
 
 const { values } = parseArgs({
   options: {
+    scenario: { type: 'string', default: 'classic' },
     generations: { type: 'string', default: '150' },
     seed: { type: 'string', default: '1' },
     every: { type: 'string', default: '10' },
     out: { type: 'string' },
-    // override dei parametri di evoluzione, per gli esperimenti
+    'test-maps': { type: 'string', default: '20' },
+    // override per gli esperimenti
     population: { type: 'string' },
     'eval-maps': { type: 'string' },
     'mut-rate': { type: 'string' },
     'mut-sigma': { type: 'string' },
     elite: { type: 'string' },
+    survival: { type: 'string' },
+    memory: { type: 'string' },
+    competitors: { type: 'string' },
   },
 });
+
+if (!(values.scenario in SCENARIOS)) {
+  throw new Error(`Scenario sconosciuto: ${values.scenario} (disponibili: ${Object.keys(SCENARIOS).join(', ')})`);
+}
+const scenario = values.scenario as ScenarioId;
+const base = scenarioConfig(scenario);
+const num = (v: string | undefined, fallback: number): number => (v === undefined ? fallback : Number(v));
+const memory = (values.memory ?? base.sensors.MEMORY) as MemoryMode;
+if (!['none', 'action', 'hidden'].includes(memory)) {
+  throw new Error(`Memoria sconosciuta: ${memory}`);
+}
+
+const config: SimConfig = {
+  ...base,
+  sensors: { ...base.sensors, MEMORY: memory },
+  evolution: {
+    ...base.evolution,
+    POPULATION: num(values.population, base.evolution.POPULATION),
+    EVAL_MAPS: num(values['eval-maps'], base.evolution.EVAL_MAPS),
+    MUT_RATE: num(values['mut-rate'], base.evolution.MUT_RATE),
+    MUT_SIGMA: num(values['mut-sigma'], base.evolution.MUT_SIGMA),
+    ELITE: num(values.elite, base.evolution.ELITE),
+    COMPETITORS: num(values.competitors, base.evolution.COMPETITORS),
+  },
+  fitness: { ...base.fitness, SURVIVAL_WEIGHT: num(values.survival, base.fitness.SURVIVAL_WEIGHT) },
+};
 
 const generations = Number(values.generations);
 const runSeed = Number(values.seed);
 const every = Math.max(1, Number(values.every));
-
-const base = DEFAULT_SIM_CONFIG.evolution;
-const num = (v: string | undefined, fallback: number): number => (v === undefined ? fallback : Number(v));
-const config: SimConfig = {
-  ...DEFAULT_SIM_CONFIG,
-  evolution: {
-    ...base,
-    POPULATION: num(values.population, base.POPULATION),
-    EVAL_MAPS: num(values['eval-maps'], base.EVAL_MAPS),
-    MUT_RATE: num(values['mut-rate'], base.MUT_RATE),
-    MUT_SIGMA: num(values['mut-sigma'], base.MUT_SIGMA),
-    ELITE: num(values.elite, base.ELITE),
-  },
-};
+const evo = config.evolution;
 
 const population = new Population(runSeed, config);
 const fmt = (v: number): string => v.toFixed(2).padStart(7);
 
-const evo = config.evolution;
 console.log(
-  `Deep Delve · seed ${runSeed} · ${generations} generazioni · popolazione ${evo.POPULATION} · mappe ${evo.EVAL_MAPS} · mutazione ${evo.MUT_RATE}/${evo.MUT_SIGMA}`,
+  `Deep Delve · ${SCENARIOS[scenario].name} · seed ${runSeed} · ${generations} generazioni · popolazione ${evo.POPULATION} · ` +
+    `mappe ${evo.EVAL_MAPS} · mutazione ${evo.MUT_RATE}/${evo.MUT_SIGMA} · memoria ${memory} · nani per miniera ${evo.COMPETITORS} · ` +
+    `rete [${brainShape(config).sizes.join(', ')}]`,
 );
 console.log(' gen |     max |   media | mediana | oro best | oro medio | esplorate best');
 
@@ -76,41 +96,37 @@ for (let g = 0; g < generations; g += 1) {
 const seconds = (performance.now() - started) / 1000;
 console.log(`Tempo: ${seconds.toFixed(1)} s (${((seconds * 1000) / generations).toFixed(0)} ms/generazione)`);
 
-// Su 20 mappe mai viste: il migliore della prima generazione contro il "campione" dell'ultima.
-// Il primo in classifica dell'ultima generazione può essere solo fortunato sulle sue 2 mappe,
-// quindi il campione è il migliore, sulle mappe nuove, tra gli elite dell'ultima generazione.
-const unseen = Array.from({ length: 20 }, (_, i) => generateMap(deriveSeed(runSeed, 'test-map', i)));
-const report = (label: string, genome: Float64Array): number => {
-  const seek = goldSeeking(genome, unseen, config);
-  const fit = evaluateGenome(genome, unseen, config);
-  const gold = fit.perMap.reduce((s, m) => s + m.gold, 0) / unseen.length;
-  console.log(
-    `${label}: fitness ${fit.fitness.toFixed(2)}, oro ${gold.toFixed(2)}/mappa, verso l'oro ${(seek.rate * 100).toFixed(0)}% dei tick con oro in vista`,
-  );
-  return fit.fitness;
-};
+// Mappe mai viste: il campione è il migliore, su queste, tra gli elite dell'ultima generazione
+// (il primo in classifica può essere solo fortunato sulle sue mappe).
+const unseen = testMaps(runSeed, Number(values['test-maps']), config);
 let champion: { genome: Float64Array; fitness: number } | null = null;
 if (first && last) {
-  console.log('Su 20 mappe nuove:');
-  report('  migliore gen 0       ', first.ranked[0]!.genome);
-  for (const candidate of last.ranked.slice(0, config.evolution.ELITE)) {
+  for (const candidate of last.ranked.slice(0, Math.max(1, evo.ELITE))) {
     const fitness = evaluateGenome(candidate.genome, unseen, config).fitness;
     if (!champion || fitness > champion.fitness) {
       champion = { genome: candidate.genome, fitness };
     }
   }
-  report(`  campione gen ${String(last.stats.generation).padEnd(7)}`, champion!.genome);
+  console.log(`Su ${unseen.length} mappe nuove, da solo:`);
+  console.log(formatReport('  migliore gen 0   ', behaviorReport(mlpBrainFromGenome(first.ranked[0]!.genome, config), unseen, config)));
+  console.log(formatReport(`  campione gen ${String(last.stats.generation).padEnd(4)}`, behaviorReport(mlpBrainFromGenome(champion!.genome, config), unseen, config)));
 }
 
 if (values.out && last && champion) {
-  const file = toGenomeFile(champion.genome, config.brain, {
-    runSeed,
-    generation: last.stats.generation,
-    fitness: champion.fitness,
-    savedAt: new Date().toISOString(),
-    note: `npm run train -- --generations ${generations} --seed ${runSeed}`,
-  });
+  const file = toGenomeFile(
+    champion.genome,
+    brainShape(config),
+    {
+      runSeed,
+      generation: last.stats.generation,
+      fitness: champion.fitness,
+      savedAt: new Date().toISOString(),
+      note: `npm run train -- --scenario ${scenario} --generations ${generations} --seed ${runSeed} --memory ${memory} --competitors ${evo.COMPETITORS}`,
+    },
+    scenario,
+    memory,
+  );
   mkdirSync(dirname(values.out), { recursive: true });
   writeFileSync(values.out, `${JSON.stringify(file)}\n`);
-  console.log(`Genoma migliore salvato in ${values.out}`);
+  console.log(`Genoma salvato in ${values.out}`);
 }

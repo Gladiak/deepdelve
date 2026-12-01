@@ -16,6 +16,10 @@ export interface DwarfMarker {
   readonly y: number;
   readonly alive: boolean;
   readonly selected: boolean;
+  /** Nano di un'altra partita (un'altra copia della mappa): disegnato semitrasparente. */
+  readonly ghost: boolean;
+  /** Colore del cappuccio (per distinguere i nani nella stessa miniera). */
+  readonly color?: string;
 }
 
 export interface MineOverlay {
@@ -24,6 +28,9 @@ export interface MineOverlay {
   /** Mostra cosa "sente" il nano in questa posizione: i vicini e l'oro nel raggio. */
   readonly senseFrom?: Point;
   readonly senseRadius?: number;
+  /** Crolli in arrivo: area e tick mancanti. */
+  readonly collapses?: ReadonlyArray<{ readonly x: number; readonly y: number; readonly ticksLeft: number }>;
+  readonly collapseRadius?: number;
 }
 
 // La miniera è una scena scura in entrambi i temi: colori fissi.
@@ -34,6 +41,8 @@ const TILE_COLORS: Record<Tile, string> = {
   [Tile.BEDROCK]: '#141118',
   [Tile.GOLD]: '#7a5534',
   [Tile.MUSHROOM]: '#2b211a',
+  [Tile.WATER]: '#1f4f7a',
+  [Tile.UNSTABLE]: '#6f6e78',
 };
 
 export class MineView {
@@ -80,8 +89,25 @@ export class MineView {
       this.drawSenses(grid, overlay.senseFrom, overlay.senseRadius ?? 0);
     }
 
-    // prima i fantasmi, poi il selezionato sopra
-    const ordered = [...markers].sort((a, b) => Number(a.selected) - Number(b.selected));
+    for (const c of overlay.collapses ?? []) {
+      const r = overlay.collapseRadius ?? 1;
+      ctx.fillStyle = 'rgba(240, 70, 50, 0.18)';
+      ctx.fillRect((c.x - r) * cell, (c.y - r) * cell, (2 * r + 1) * cell, (2 * r + 1) * cell);
+      ctx.strokeStyle = 'rgba(255, 90, 60, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect((c.x - r) * cell + 1, (c.y - r) * cell + 1, (2 * r + 1) * cell - 2, (2 * r + 1) * cell - 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(c.ticksLeft), (c.x + 0.5) * cell, (c.y + 0.5) * cell);
+    }
+
+    // prima i fantasmi, poi gli altri, il selezionato sopra a tutti
+    const rank = (m: DwarfMarker): number => (m.selected ? 2 : m.ghost ? 0 : 1);
+    const ordered = [...markers].sort((a, b) => rank(a) - rank(b));
     for (const marker of ordered) {
       this.drawDwarf(marker);
     }
@@ -98,6 +124,30 @@ export class MineView {
       ctx.fillStyle = tile === Tile.ROCK ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.12)';
       ctx.fillRect(px + (h % 9) + 2, py + ((h >> 4) % 9) + 2, 3, 2);
       ctx.fillRect(px + ((h >> 8) % 9) + 3, py + ((h >> 12) % 9) + 4, 2, 2);
+    }
+    if (tile === Tile.WATER) {
+      ctx.strokeStyle = 'rgba(160, 210, 255, 0.45)';
+      ctx.lineWidth = 1;
+      const shift = (x + y) % 2 === 0 ? 0 : 3;
+      ctx.beginPath();
+      ctx.moveTo(px + 2, py + 6 + shift / 2);
+      ctx.quadraticCurveTo(px + cell / 4 + 1, py + 3 + shift / 2, px + cell / 2, py + 6 + shift / 2);
+      ctx.quadraticCurveTo(px + (3 * cell) / 4 - 1, py + 9 + shift / 2, px + cell - 2, py + 6 + shift / 2);
+      ctx.stroke();
+    }
+    if (tile === Tile.UNSTABLE) {
+      ctx.strokeStyle = '#2a1d18';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(px + 3, py + 2);
+      ctx.lineTo(px + 7, py + 7);
+      ctx.lineTo(px + 5, py + 10);
+      ctx.lineTo(px + 9, py + 14);
+      ctx.moveTo(px + 7, py + 7);
+      ctx.lineTo(px + 13, py + 5);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(230, 90, 40, 0.25)';
+      ctx.fillRect(px, py, cell, cell);
     }
     if (tile === Tile.BEDROCK) {
       ctx.fillStyle = 'rgba(255,255,255,0.04)';
@@ -155,7 +205,7 @@ export class MineView {
     const { ctx, cell } = this;
     const cx = (marker.x + 0.5) * cell;
     const cy = (marker.y + 0.5) * cell;
-    ctx.globalAlpha = marker.selected ? 1 : 0.4;
+    ctx.globalAlpha = marker.selected ? 1 : marker.ghost ? 0.35 : 0.9;
 
     if (!marker.alive) {
       ctx.strokeStyle = '#b8b0a8';
@@ -176,7 +226,7 @@ export class MineView {
     ctx.arc(cx, cy + 2, 5, 0, Math.PI * 2);
     ctx.fill();
     // cappuccio
-    ctx.fillStyle = marker.selected ? '#3fb6e8' : '#c9a227';
+    ctx.fillStyle = marker.color ?? (marker.selected ? '#3fb6e8' : '#c9a227');
     ctx.beginPath();
     ctx.moveTo(cx - 5, cy);
     ctx.lineTo(cx, cy - 7);

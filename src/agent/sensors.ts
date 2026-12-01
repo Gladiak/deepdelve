@@ -2,16 +2,23 @@
  * Sensori: trasformano ciò che il nano "vede" in un vettore di numeri,
  * l'input della sua rete (DESIGN.md §4.1).
  *
+ * Scenario classico (35 input):
  *   [0..31]  8 celle vicine × one-hot su 4 categorie (vuoto, scavabile, oro, fungo)
  *            bedrock = tutti zeri
  *   [32]     energia residua / START_ENERGY, troncata a 1
  *   [33..34] direzione dell'oro più vicino entro R: (dx / R, dy / R), oppure (0, 0)
+ *
+ * Con FOOD_SENSE (fase 4) si aggiunge la direzione del fungo più vicino.
+ * Con i pericoli (fase 4) le categorie diventano 6 (+ acqua, instabile) e si
+ * aggiungono "in acqua" (tick in acqua / DROWN_TICKS) e "pericolo" (1 se il
+ * nano è nell'area di un crollo in arrivo). Con DWARF_SENSE_RADIUS > 0 si
+ * aggiunge "nani vicini". La memoria non è un sensore: la aggiunge il cervello.
  */
 
-import { INPUT_SIZE, SENSORS, type SensorConfig } from '../config.ts';
+import { SENSORS, type SensorConfig } from '../config.ts';
 import { getTile, type Grid, type Point } from '../world/grid.ts';
-import { SENSE_CATEGORIES, senseCategory, Tile } from '../world/tiles.ts';
-import type { Dwarf, World } from '../world/world.ts';
+import { senseCategories, senseCategory, Tile } from '../world/tiles.ts';
+import { inCollapseZone, type Dwarf, type World } from '../world/world.ts';
 
 /** Vicini in senso orario partendo da nord (y cresce verso il basso). */
 export const NEIGHBORS = [
@@ -25,36 +32,97 @@ export const NEIGHBORS = [
   { dx: -1, dy: -1, label: 'NO' },
 ] as const;
 
-export const ENERGY_INPUT = NEIGHBORS.length * SENSE_CATEGORIES.length; // 32
-export const GOLD_DX_INPUT = ENERGY_INPUT + 1; // 33
-export const GOLD_DY_INPUT = ENERGY_INPUT + 2; // 34
+/** Dove sta ogni input nel vettore: dipende dalla configurazione dei sensori. */
+export interface SensorLayout {
+  readonly size: number;
+  readonly labels: readonly string[];
+  readonly categories: readonly string[];
+  readonly energy: number;
+  readonly goldDx: number;
+  readonly goldDy: number;
+  /** -1 se l'input non c'è. */
+  readonly foodDx: number;
+  readonly foodDy: number;
+  readonly water: number;
+  readonly danger: number;
+  readonly dwarves: number;
+}
 
-/** Etichette leggibili degli input, nello stesso ordine del vettore (es. "N:oro"). */
-export const INPUT_LABELS: readonly string[] = [
-  ...NEIGHBORS.flatMap((n) => SENSE_CATEGORIES.map((c) => `${n.label}:${c}`)),
-  'energia',
-  'oro dx',
-  'oro dy',
-];
+export function sensorLayout(config: SensorConfig = SENSORS): SensorLayout {
+  const categories = senseCategories(config.HAZARDS);
+  const labels = NEIGHBORS.flatMap((n) => categories.map((c) => `${n.label}:${c}`));
+  const energy = labels.push('energia') - 1;
+  const goldDx = labels.push('oro dx') - 1;
+  const goldDy = labels.push('oro dy') - 1;
+  const foodDx = config.FOOD_SENSE ? labels.push('fungo dx') - 1 : -1;
+  const foodDy = config.FOOD_SENSE ? labels.push('fungo dy') - 1 : -1;
+  const water = config.HAZARDS ? labels.push('in acqua') - 1 : -1;
+  const danger = config.HAZARDS ? labels.push('pericolo') - 1 : -1;
+  const dwarves = config.DWARF_SENSE_RADIUS > 0 ? labels.push('nani vicini') - 1 : -1;
+  return { size: labels.length, labels, categories, energy, goldDx, goldDy, foodDx, foodDy, water, danger, dwarves };
+}
 
-/** Legge i sensori del nano e restituisce il vettore di input della rete. */
+const layoutCache = new WeakMap<SensorConfig, SensorLayout>();
+
+function cachedLayout(config: SensorConfig): SensorLayout {
+  let layout = layoutCache.get(config);
+  if (!layout) {
+    layout = sensorLayout(config);
+    layoutCache.set(config, layout);
+  }
+  return layout;
+}
+
+/** Etichette dello scenario classico (35 input). */
+export const INPUT_LABELS: readonly string[] = sensorLayout(SENSORS).labels;
+export const ENERGY_INPUT = sensorLayout(SENSORS).energy;
+export const GOLD_DX_INPUT = sensorLayout(SENSORS).goldDx;
+export const GOLD_DY_INPUT = sensorLayout(SENSORS).goldDy;
+
+/** Legge i sensori del nano e restituisce il vettore di input (senza memoria). */
 export function readSensors(world: World, dwarf: Dwarf, config: SensorConfig = SENSORS): Float64Array {
-  const input = new Float64Array(INPUT_SIZE);
+  const layout = cachedLayout(config);
+  const input = new Float64Array(layout.size);
+  const perCell = layout.categories.length;
 
   NEIGHBORS.forEach((n, i) => {
-    const category = senseCategory(getTile(world.grid, dwarf.x + n.dx, dwarf.y + n.dy));
+    const category = senseCategory(getTile(world.grid, dwarf.x + n.dx, dwarf.y + n.dy), config.HAZARDS);
     if (category >= 0) {
-      input[i * SENSE_CATEGORIES.length + category] = 1;
+      input[i * perCell + category] = 1;
     }
   });
 
-  input[ENERGY_INPUT] = Math.min(1, dwarf.energy / world.config.START_ENERGY);
+  input[layout.energy] = Math.min(1, dwarf.energy / world.config.START_ENERGY);
 
   const radius = config.GOLD_SENSE_RADIUS;
   const gold = nearestGold(world.grid, dwarf, radius);
   if (gold) {
-    input[GOLD_DX_INPUT] = (gold.x - dwarf.x) / radius;
-    input[GOLD_DY_INPUT] = (gold.y - dwarf.y) / radius;
+    input[layout.goldDx] = (gold.x - dwarf.x) / radius;
+    input[layout.goldDy] = (gold.y - dwarf.y) / radius;
+  }
+
+  if (layout.foodDx >= 0) {
+    const food = nearestTile(world.grid, dwarf, radius, Tile.MUSHROOM);
+    if (food) {
+      input[layout.foodDx] = (food.x - dwarf.x) / radius;
+      input[layout.foodDy] = (food.y - dwarf.y) / radius;
+    }
+  }
+  if (layout.water >= 0) {
+    input[layout.water] = Math.min(1, dwarf.waterTicks / Math.max(1, world.config.DROWN_TICKS));
+  }
+  if (layout.danger >= 0) {
+    input[layout.danger] = inCollapseZone(world, dwarf) ? 1 : 0;
+  }
+  if (layout.dwarves >= 0) {
+    const r = config.DWARF_SENSE_RADIUS;
+    let near = 0;
+    for (const other of world.dwarves) {
+      if (other !== dwarf && other.alive && Math.max(Math.abs(other.x - dwarf.x), Math.abs(other.y - dwarf.y)) <= r) {
+        near += 1;
+      }
+    }
+    input[layout.dwarves] = Math.min(1, near / 3);
   }
   return input;
 }
@@ -66,6 +134,11 @@ export function readSensors(world: World, dwarf: Dwarf, config: SensorConfig = S
  * scansione (riga per riga): il risultato è deterministico.
  */
 export function nearestGold(grid: Grid, from: Point, radius: number): Point | null {
+  return nearestTile(grid, from, radius, Tile.GOLD);
+}
+
+/** Come `nearestGold`, per un tipo di cella qualsiasi. */
+export function nearestTile(grid: Grid, from: Point, radius: number, tile: Tile): Point | null {
   for (let r = 1; r <= radius; r += 1) {
     let best: Point | null = null;
     let bestDist = Infinity;
@@ -74,7 +147,7 @@ export function nearestGold(grid: Grid, from: Point, radius: number): Point | nu
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) {
           continue; // solo il bordo dell'anello r
         }
-        if (getTile(grid, from.x + dx, from.y + dy) === Tile.GOLD) {
+        if (getTile(grid, from.x + dx, from.y + dy) === tile) {
           const dist = dx * dx + dy * dy;
           if (dist < bestDist) {
             bestDist = dist;

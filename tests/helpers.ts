@@ -10,11 +10,13 @@ const SYMBOLS: Record<string, Tile> = {
   g: Tile.GOLD,
   m: Tile.MUSHROOM,
   '@': Tile.EMPTY, // posizione di partenza
+  '~': Tile.WATER,
+  u: Tile.UNSTABLE,
 };
 
 /**
  * Mappa da disegno ASCII, per test leggibili:
- *   . vuoto  d terra  r roccia  # bedrock  g oro  m fungo  @ partenza
+ *   . vuoto  d terra  r roccia  # bedrock  g oro  m fungo  @ partenza  ~ acqua  u instabile
  */
 export function mapFromAscii(rows: string[], seed = 0): GeneratedMap {
   const height = rows.length;

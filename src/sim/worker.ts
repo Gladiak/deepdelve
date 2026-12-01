@@ -6,7 +6,7 @@
  * ricevere un eventuale messaggio `stop` o `init`.
  */
 
-import { DEFAULT_SIM_CONFIG } from '../config.ts';
+import { scenarioConfig } from '../config.ts';
 import { Population, type GenerationResult } from '../evo/population.ts';
 import type { WorkerRequest, WorkerResponse } from './protocol.ts';
 
@@ -56,8 +56,8 @@ scope.onmessage = (event) => {
   switch (message.type) {
     case 'init':
       token += 1;
-      population = new Population(message.runSeed, DEFAULT_SIM_CONFIG);
-      scope.postMessage({ type: 'ready', runSeed: message.runSeed });
+      population = new Population(message.runSeed, scenarioConfig(message.scenario));
+      scope.postMessage({ type: 'ready', runSeed: message.runSeed, scenario: message.scenario });
       break;
     case 'run':
       void run(message.generations, message.topCount);

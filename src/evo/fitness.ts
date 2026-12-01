@@ -23,6 +23,7 @@ export function computeFitness(stats: EpisodeStats, config: FitnessConfig = FITN
   return (
     config.GOLD_WEIGHT * stats.gold +
     config.EXPLORE_WEIGHT * stats.explored -
-    config.IDLE_PENALTY * stats.idleTicks
+    config.IDLE_PENALTY * stats.idleTicks +
+    config.SURVIVAL_WEIGHT * stats.ticksAlive
   );
 }

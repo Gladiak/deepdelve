@@ -3,7 +3,8 @@
  * nano si può riprodurre, confrontare e condividere.
  */
 
-import { BRAIN_SHAPE } from '../config.ts';
+import { BRAIN_SHAPE, SCENARIOS, scenarioConfig, type MemoryMode, type ScenarioId, type SimConfig } from '../config.ts';
+import { brainShape } from '../agent/brain.ts';
 import type { ActivationName } from '../nn/activations.ts';
 import { parameterCount, type NetworkShape } from '../nn/network.ts';
 
@@ -21,21 +22,36 @@ export interface GenomeMeta {
 export interface GenomeFile {
   readonly format: typeof GENOME_FORMAT;
   readonly version: number;
+  /** Scenario per cui il genoma è stato evoluto (assente nei file dell'alpha = classic). */
+  readonly scenario?: ScenarioId;
+  /** Memoria usata (se diversa da quella dello scenario cambia la forma della rete). */
+  readonly memory?: MemoryMode;
   readonly shape: NetworkShape;
   readonly genome: number[];
   readonly meta: GenomeMeta;
 }
 
 export interface LoadedGenome {
+  readonly scenario: ScenarioId;
+  /** Configurazione dello scenario con la memoria del file: quella con cui il genoma va giocato. */
+  readonly config: SimConfig;
   readonly genome: Float64Array;
   readonly shape: NetworkShape;
   readonly meta: GenomeMeta;
 }
 
-export function toGenomeFile(genome: ArrayLike<number>, shape: NetworkShape = BRAIN_SHAPE, meta: GenomeMeta = {}): GenomeFile {
+export function toGenomeFile(
+  genome: ArrayLike<number>,
+  shape: NetworkShape = BRAIN_SHAPE,
+  meta: GenomeMeta = {},
+  scenario: ScenarioId = 'classic',
+  memory: MemoryMode = scenarioConfig(scenario).sensors.MEMORY,
+): GenomeFile {
   return {
     format: GENOME_FORMAT,
     version: GENOME_VERSION,
+    scenario,
+    memory,
     shape: { sizes: [...shape.sizes], activations: [...shape.activations] },
     genome: Array.from(genome),
     meta,
@@ -77,7 +93,23 @@ export function parseGenomeFile(data: unknown): LoadedGenome {
   if (file.genome.length !== parameterCount(cleanShape)) {
     throw new Error(`Il genoma ha ${file.genome.length} parametri, la forma ne richiede ${parameterCount(cleanShape)}`);
   }
-  return { genome: Float64Array.from(file.genome), shape: cleanShape, meta: file.meta ?? {} };
+  const scenario = file.scenario ?? 'classic';
+  if (!(scenario in SCENARIOS)) {
+    throw new Error(`Scenario sconosciuto: ${String(scenario)}`);
+  }
+  const base = scenarioConfig(scenario);
+  const memory = file.memory ?? base.sensors.MEMORY;
+  if (!['none', 'action', 'hidden'].includes(memory)) {
+    throw new Error(`Memoria sconosciuta: ${String(memory)}`);
+  }
+  const config: SimConfig = { ...base, sensors: { ...base.sensors, MEMORY: memory } };
+  const expected = brainShape(config);
+  if (!sameShape(cleanShape, expected)) {
+    throw new Error(
+      `La rete del file è [${cleanShape.sizes.join(', ')}], lo scenario "${scenario}" con memoria "${memory}" richiede [${expected.sizes.join(', ')}]`,
+    );
+  }
+  return { scenario, config, genome: Float64Array.from(file.genome), shape: cleanShape, meta: file.meta ?? {} };
 }
 
 /** true se la forma coincide con quella del cervello attuale. */
