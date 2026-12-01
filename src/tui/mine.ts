@@ -1,14 +1,21 @@
 /**
- * La miniera nel terminale, con il charset di nodeDwarves (code page 437):
+ * The mine in the terminal, with the nodeDwarves charset (code page 437).
  *
- *   ☻  nano (come i nani di nodeDwarves)     ·  galleria vuota
- *   ░  terra      ▓  roccia      █  bedrock   ▒  roccia instabile
- *   ♦  oro        φ  fungo (il cibo di nodeDwarves)   ≈  acqua
- *   x  nano morto (come i danni d'assedio)
+ * As in nodeDwarves, no background colors and no solid blocks: only light
+ * colored characters on the terminal's background. Dug tunnels stay empty
+ * ("negative" space); dirt and rock have a texture that changes from cell to
+ * cell, so they read as matter without feeling heavy:
  *
- * Ogni cella è larga 2 caratteri (le celle del terminale sono alte il
- * doppio di quanto sono larghe: così la mappa non esce schiacciata); con un
- * terminale stretto si passa a 1 carattere.
+ *   ☻  dwarf           φ  mushroom         ♦  gold
+ *   .,  dirt           #  rock             ▒  bedrock
+ *   ≈  water           %  unstable rock    x  dead dwarf
+ *   ▼  ladder (next level)                 ~  gas
+ *   ·  trail of the selected dwarf (light blue) and direction of the gold it senses (golden)
+ *   3  collapse coming in 3 ticks (in red, over the whole area)
+ *
+ * Every cell is 2 characters wide (terminal cells are twice as tall as they
+ * are wide: this way the map does not come out squashed); with a narrow
+ * terminal it drops to 1 character.
  */
 
 import type { Point } from '../world/grid.ts';
@@ -17,40 +24,55 @@ import { Tile } from '../world/tiles.ts';
 import type { Rgb, Screen } from './screen.ts';
 
 interface TileLook {
-  readonly glyph: string;
+  /** Variants of the 1-wide cell: picked by position, so solid masses get a texture. */
+  readonly glyphs: readonly string[];
+  /** Variants of the 2-wide cell. */
+  readonly wide: readonly string[];
   readonly fg: Rgb;
-  readonly bg: Rgb;
+  readonly bold?: boolean;
 }
 
-const FLOOR: Rgb = [38, 30, 24];
-const DIRT_BG: Rgb = [78, 54, 34];
-
 export const TILE_LOOK: Readonly<Record<Tile, TileLook>> = {
-  [Tile.EMPTY]: { glyph: '·', fg: [92, 76, 62], bg: FLOOR },
-  [Tile.DIRT]: { glyph: '░', fg: [150, 108, 68], bg: DIRT_BG },
-  [Tile.ROCK]: { glyph: '▓', fg: [150, 142, 134], bg: [72, 70, 76] },
-  [Tile.BEDROCK]: { glyph: '█', fg: [28, 24, 32], bg: [20, 17, 23] },
-  [Tile.GOLD]: { glyph: '♦', fg: [244, 196, 48], bg: DIRT_BG },
-  [Tile.MUSHROOM]: { glyph: 'φ', fg: [226, 84, 70], bg: FLOOR },
-  [Tile.WATER]: { glyph: '≈', fg: [130, 190, 245], bg: [28, 70, 118] },
-  [Tile.UNSTABLE]: { glyph: '▒', fg: [230, 120, 70], bg: [86, 62, 60] },
+  [Tile.EMPTY]: { glyphs: [' '], wide: ['  '], fg: [0, 0, 0] },
+  // dirt: a sparse texture of commas and apostrophes, like the nodeDwarves meadows
+  [Tile.DIRT]: { glyphs: [',', "'", '.', ':'], wide: ['.,', ',.', "'.", ".'", ",'", "',", ':.', '.:'], fg: [140, 98, 62] },
+  // rock: the roguelike wall
+  [Tile.ROCK]: { glyphs: ['#'], wide: ['##'], fg: [112, 112, 124] },
+  [Tile.BEDROCK]: { glyphs: ['▒'], wide: ['▒▒'], fg: [52, 48, 58] },
+  [Tile.GOLD]: { glyphs: ['♦'], wide: ['♦ '], fg: [255, 206, 60], bold: true },
+  [Tile.MUSHROOM]: { glyphs: ['φ'], wide: ['φ '], fg: [255, 96, 104], bold: true },
+  [Tile.WATER]: { glyphs: ['≈'], wide: ['≈≈'], fg: [72, 156, 255] },
+  // unstable rock: rock that crumbles
+  [Tile.UNSTABLE]: { glyphs: ['%'], wide: ['% ', ' %'], fg: [236, 120, 56], bold: true },
+  // infinite mine: the ladder down and the gas (invisible to dwarves without a canary)
+  [Tile.LADDER]: { glyphs: ['▼'], wide: ['▼▼'], fg: [120, 255, 170], bold: true },
+  [Tile.GAS]: { glyphs: ['~'], wide: ['~ ', ' ~'], fg: [128, 176, 72] },
 };
 
-/** Colori dei cappucci: il nano selezionato e gli altri nella stessa miniera. */
+/** Stable variant for a cell (does not change from one frame to the next). */
+function variant<T>(options: readonly T[], x: number, y: number): T {
+  return options[options.length === 1 ? 0 : (((x * 374761393) ^ (y * 668265263)) >>> 0) % 7919 % options.length]!;
+}
+
+/** Dwarf colors: the selected one and the others in the same mine. */
 export const DWARF_COLORS: readonly Rgb[] = [
-  [96, 210, 255],
-  [255, 214, 90],
-  [240, 132, 74],
-  [155, 232, 106],
-  [211, 107, 232],
+  [80, 230, 255],
+  [255, 236, 110],
+  [255, 140, 70],
+  [150, 240, 110],
+  [225, 120, 255],
 ];
+
+const TRAIL: Rgb = [70, 120, 160];
+const GOLD_HINT: Rgb = [170, 138, 50];
+const DANGER: Rgb = [255, 64, 48];
 
 export interface MineDwarf {
   readonly x: number;
   readonly y: number;
   readonly alive: boolean;
   readonly selected: boolean;
-  /** Nano di un'altra copia della mappa: disegnato in grigio. */
+  /** Dwarf from another copy of the map: drawn in gray. */
   readonly ghost: boolean;
   readonly color: Rgb;
 }
@@ -61,6 +83,10 @@ export interface MineOverlay {
   readonly from?: Point;
   readonly collapses?: ReadonlyArray<{ readonly x: number; readonly y: number; readonly ticksLeft: number }>;
   readonly collapseRadius?: number;
+  /** A cell to show as another (the ladder not yet found is drawn as the ground). */
+  readonly disguise?: { readonly x: number; readonly y: number; readonly as: Tile };
+  /** Darkness (infinite mine): cells beyond `radius` from the point are drawn dark. */
+  readonly fog?: { readonly center: Point; readonly radius: number };
 }
 
 export function drawMine(
@@ -77,61 +103,80 @@ export function drawMine(
     const r = overlay.collapseRadius ?? 1;
     for (let dy = -r; dy <= r; dy += 1) {
       for (let dx = -r; dx <= r; dx += 1) {
-        danger.set((c.y + dy) * grid.width + c.x + dx, c.ticksLeft);
+        const index = (c.y + dy) * grid.width + c.x + dx;
+        danger.set(index, Math.min(danger.get(index) ?? Infinity, c.ticksLeft));
       }
     }
   }
-  const goldLine = new Set<number>();
-  if (overlay.gold && overlay.from) {
-    // celle sulla linea tra il nano e l'oro che sente (Bresenham)
-    let { x, y } = overlay.from;
-    const { x: x1, y: y1 } = overlay.gold;
-    const dx = Math.abs(x1 - x);
-    const dy = -Math.abs(y1 - y);
-    const sx = x < x1 ? 1 : -1;
-    const sy = y < y1 ? 1 : -1;
-    let err = dx + dy;
-    while (x !== x1 || y !== y1) {
-      const e2 = 2 * err;
-      if (e2 >= dy) {
-        err += dy;
-        x += sx;
-      }
-      if (e2 <= dx) {
-        err += dx;
-        y += sy;
-      }
-      if (x !== x1 || y !== y1) goldLine.add(y * grid.width + x);
-    }
-  }
+  const goldLine = overlay.gold && overlay.from ? lineCells(overlay.from, overlay.gold, grid.width) : new Set<number>();
 
   for (let y = 0; y < grid.height; y += 1) {
     for (let x = 0; x < grid.width; x += 1) {
       const index = y * grid.width + x;
-      const tile = getTile(grid, x, y);
+      const real = getTile(grid, x, y);
+      const tile = overlay.disguise && overlay.disguise.x === x && overlay.disguise.y === y && real === Tile.LADDER ? overlay.disguise.as : real;
       const look = TILE_LOOK[tile];
-      let bg = look.bg;
-      if (overlay.visited?.[index] && tile === Tile.EMPTY) bg = [34, 46, 58];
-      if (goldLine.has(index)) bg = blend(bg, [244, 196, 48], 0.25);
+      let text = variant(cellWidth === 2 ? look.wide : look.glyphs, x, y);
+      let fg = look.fg;
+      let bold = look.bold ?? false;
+
       const ticksLeft = danger.get(index);
-      if (ticksLeft !== undefined) bg = [150, 40, 30];
-      const glyph = cellWidth === 2 ? (tile === Tile.EMPTY || tile === Tile.GOLD || tile === Tile.MUSHROOM ? ` ${look.glyph}` : look.glyph.repeat(2)) : look.glyph;
-      const shown = ticksLeft !== undefined && cellWidth === 2 && tile === Tile.EMPTY ? ` ${ticksLeft}` : glyph;
-      screen.text(left + x * cellWidth, top + y, shown, { fg: ticksLeft !== undefined ? [255, 230, 220] : look.fg, bg });
+      if (ticksLeft !== undefined) {
+        // collapse area: everything in red, the countdown in the empty cells
+        fg = DANGER;
+        bold = true;
+        if (tile === Tile.EMPTY || tile === Tile.MUSHROOM) text = cellWidth === 2 ? ` ${ticksLeft}` : String(ticksLeft);
+      } else if (tile === Tile.EMPTY) {
+        if (goldLine.has(index)) {
+          text = cellWidth === 2 ? ' ·' : '·';
+          fg = GOLD_HINT;
+        } else if (overlay.visited?.[index]) {
+          text = cellWidth === 2 ? ' ·' : '·';
+          fg = TRAIL;
+        }
+      }
+      const fog = overlay.fog;
+      if (fog && Math.max(Math.abs(x - fog.center.x), Math.abs(y - fog.center.y)) > fog.radius && tile !== Tile.BEDROCK) {
+        fg = [Math.round(fg[0] * 0.3), Math.round(fg[1] * 0.3), Math.round(fg[2] * 0.3)];
+        bold = false;
+      }
+      screen.text(left + x * cellWidth, top + y, text, { fg, bg: null, bold });
     }
   }
 
-  // prima i fantasmi, poi gli altri, il selezionato sopra a tutti
+  // ghosts first, then the others, the selected one on top of everything
   const rank = (d: MineDwarf): number => (d.selected ? 2 : d.ghost ? 0 : 1);
   for (const d of [...dwarves].sort((a, b) => rank(a) - rank(b))) {
-    const tile = getTile(grid, d.x, d.y);
-    const bg = d.selected ? [20, 70, 90] as Rgb : TILE_LOOK[tile].bg;
-    const fg: Rgb = !d.alive ? [150, 140, 130] : d.ghost ? [120, 112, 104] : d.color;
+    // ghosts never cover this mine's terrain
+    if (d.ghost && getTile(grid, d.x, d.y) !== Tile.EMPTY) continue;
+    const fg: Rgb = !d.alive ? [150, 140, 130] : d.ghost ? [110, 104, 98] : d.color;
     const glyph = d.alive ? '☻' : 'x';
-    screen.text(left + d.x * cellWidth, top + d.y, cellWidth === 2 ? `${glyph} ` : glyph, { fg, bg, bold: d.selected });
+    // the selected one has an "arrow" next to it, so it is easy to spot
+    const text = cellWidth === 2 ? (d.selected && d.alive ? `${glyph}◄` : `${glyph} `) : glyph;
+    screen.text(left + d.x * cellWidth, top + d.y, text, { fg, bg: null, bold: !d.ghost });
   }
 }
 
-function blend(a: Rgb, b: Rgb, t: number): Rgb {
-  return [0, 1, 2].map((i) => Math.round(a[i]! + (b[i]! - a[i]!) * t)) as unknown as Rgb;
+/** Cells on the line between two points (Bresenham), endpoints excluded. */
+function lineCells(from: Point, to: Point, width: number): Set<number> {
+  const cells = new Set<number>();
+  let { x, y } = from;
+  const dx = Math.abs(to.x - x);
+  const dy = -Math.abs(to.y - y);
+  const sx = x < to.x ? 1 : -1;
+  const sy = y < to.y ? 1 : -1;
+  let err = dx + dy;
+  while (x !== to.x || y !== to.y) {
+    const e2 = 2 * err;
+    if (e2 >= dy) {
+      err += dy;
+      x += sx;
+    }
+    if (e2 <= dx) {
+      err += dx;
+      y += sy;
+    }
+    if (x !== to.x || y !== to.y) cells.add(y * width + x);
+  }
+  return cells;
 }

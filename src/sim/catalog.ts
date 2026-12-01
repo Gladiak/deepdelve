@@ -1,22 +1,22 @@
 /**
- * Nomi leggibili dei genomi inclusi in `genomes/`, condivisi da browser e terminale.
+ * Readable names of the genomes shipped in `genomes/`, shared by browser and terminal.
  */
 
 export const GENOME_NAMES: Readonly<Record<string, string>> = {
-  'alpha-champion': 'Campione alpha (rete a strati)',
-  'deep-champion': 'Campione profondo (rete a strati)',
-  'classic-rays': 'Rete a strati, vista a raggi',
+  'alpha-champion': 'Alpha champion (layered network)',
+  'deep-champion': 'Deep champion (layered network)',
+  'classic-rays': 'Layered network, ray view',
   'classic-neat': 'NEAT',
-  'classic-student': 'Allievo del campione alpha (imitation)',
+  'classic-student': 'Student of the alpha champion (imitation)',
   'deep-neat': 'NEAT',
-  'deep-student': 'Allievo del campione profondo (imitation)',
+  'deep-student': 'Student of the deep champion (imitation)',
 };
 
-/** Nome da mostrare per un file (es. "alpha-champion" o "genomes/alpha-champion.json"). */
+/** Name to show for a file (e.g. "alpha-champion" or "genomes/alpha-champion.json"). */
 export function genomeName(pathOrId: string): string {
   const id = pathOrId.replace(/^.*\//, '').replace(/\.json$/, '');
   return GENOME_NAMES[id] ?? id;
 }
 
-/** I due campioni di default, uno per scenario. */
+/** The two default champions, one per scenario. */
 export const DEFAULT_CHAMPIONS = { classic: 'alpha-champion', deep: 'deep-champion' } as const;

@@ -1,17 +1,17 @@
 /**
- * Imitation learning (fase 5): invece di evolvere un cervello per tentativi,
- * lo si addestra con la backpropagation a *imitare* qualcuno che gioca già:
- * una persona (partite registrate nella modalità Gioca) o un campione evoluto.
+ * Imitation learning (phase 5): instead of evolving a brain by trial and error,
+ * we train it with backpropagation to *imitate* someone who already plays:
+ * a person (matches recorded in Play mode) or an evolved champion.
  *
- * È un problema di classificazione: dato l'input della rete (sensori +
- * memoria), qual è l'azione giusta tra le 5? Si usa la cross-entropy su
- * softmax e la discesa del gradiente a mini-batch.
+ * It is a classification problem: given the network's input (sensors +
+ * memory), which of the 5 actions is the right one? We use cross-entropy over
+ * softmax and mini-batch gradient descent.
  *
- *   - behavior cloning: si registrano le partite dell'insegnante e si impara da quelle
- *   - DAgger: si fa giocare l'allievo, si chiede all'insegnante cosa avrebbe fatto
- *     nelle situazioni in cui l'allievo è finito, e si aggiunge al dataset.
- *     Serve perché l'allievo sbaglia, finisce in situazioni che l'insegnante
- *     non ha mai visto, e lì non sa cosa fare (distribution shift)
+ *   - behavior cloning: record the teacher's matches and learn from them
+ *   - DAgger: let the student play, ask the teacher what it would have done
+ *     in the situations the student ended up in, and add that to the dataset.
+ *     This is needed because the student makes mistakes, ends up in situations the teacher
+ *     has never seen, and there it does not know what to do (distribution shift)
  */
 
 import { brainInputLabels, brainShape, MlpBrain, mlpBrainFromNetwork } from '../agent/brain.ts';
@@ -26,9 +26,9 @@ import type { GeneratedMap } from '../world/mapgen.ts';
 import { stepWorld, isOver, createWorld } from '../world/world.ts';
 
 export interface Demo {
-  /** Input completo della rete (sensori + memoria). */
+  /** Full network input (sensors + memory). */
   readonly input: number[];
-  /** Indice dell'azione scelta (in ACTIONS). */
+  /** Index of the chosen action (in ACTIONS). */
   readonly action: number;
 }
 
@@ -42,12 +42,12 @@ export interface DemoFile {
   readonly demos: Demo[];
 }
 
-/** L'imitazione funziona con memoria "none" o "action": lo stato nascosto di una rete che non esiste ancora non si può registrare. */
+/** Imitation works with memory "none" or "action": the hidden state of a network that does not exist yet cannot be recorded. */
 export function imitationSupported(config: SimConfig): boolean {
   return config.sensors.MEMORY !== 'hidden';
 }
 
-/** Input della rete dato ciò che il nano vede e la sua azione precedente (null al primo tick). */
+/** Network input given what the dwarf sees and its previous action (null on the first tick). */
 export function demoInput(sensors: Float64Array, previousAction: number | null, memory: MemoryMode): Float64Array {
   const extra = memory === 'action' ? ACTIONS.length : 0;
   const input = new Float64Array(sensors.length + extra);
@@ -58,7 +58,7 @@ export function demoInput(sensors: Float64Array, previousAction: number | null, 
   return input;
 }
 
-/** Behavior cloning: l'insegnante gioca da solo su ogni mappa, si registra ogni sua decisione. */
+/** Behavior cloning: the teacher plays alone on each map, and every decision it makes is recorded. */
 export function recordTeacher(teacher: MlpBrain, maps: readonly GeneratedMap[], config: SimConfig): Demo[] {
   const demos: Demo[] = [];
   for (const map of maps) {
@@ -74,9 +74,9 @@ export function recordTeacher(teacher: MlpBrain, maps: readonly GeneratedMap[], 
 }
 
 /**
- * DAgger: gioca l'allievo; in ogni situazione che incontra si chiede
- * all'insegnante quale azione avrebbe scelto, *con la stessa memoria
- * dell'allievo* (l'azione davvero eseguita al tick prima).
+ * DAgger: the student plays; in every situation it encounters, the teacher
+ * is asked which action it would have chosen, *with the same memory
+ * as the student* (the action actually performed on the previous tick).
  */
 export function recordDagger(teacher: Network, student: Network, maps: readonly GeneratedMap[], config: SimConfig): Demo[] {
   const demos: Demo[] = [];
@@ -109,14 +109,14 @@ export const DEFAULT_TRAIN_OPTIONS: TrainOptions = { epochs: 60, learningRate: 0
 export interface EpochReport {
   readonly epoch: number;
   readonly loss: number;
-  /** Frazione di esempi in cui l'azione più probabile è quella dell'insegnante. */
+  /** Fraction of examples in which the most likely action is the teacher's. */
   readonly accuracy: number;
 }
 
 /**
- * Addestramento a mini-batch, un'epoca alla volta (così la UI può mostrare
- * i progressi senza bloccarsi). Ogni epoca mescola gli esempi, li divide in
- * batch e per ogni batch fa un passo di discesa del gradiente.
+ * Mini-batch training, one epoch at a time (so the UI can show
+ * progress without freezing). Each epoch shuffles the examples, splits them into
+ * batches and takes one gradient descent step per batch.
  */
 export class ImitationTrainer {
   readonly network: Network;
@@ -128,10 +128,10 @@ export class ImitationTrainer {
 
   constructor(demos: readonly Demo[], config: SimConfig, options: Partial<TrainOptions> = {}, initial?: Network) {
     if (!imitationSupported(config)) {
-      throw new Error('L\'imitazione non supporta la memoria "hidden"');
+      throw new Error('Imitation does not support memory "hidden"');
     }
     if (demos.length === 0) {
-      throw new Error('Nessun esempio da imitare');
+      throw new Error('No examples to imitate');
     }
     this.config = config;
     this.demos = demos;
@@ -139,7 +139,7 @@ export class ImitationTrainer {
     this.rng = new Rng(this.options.seed);
     const shape = brainShape(config);
     if (demos[0]!.input.length !== shape.sizes[0]) {
-      throw new Error(`Gli esempi hanno ${demos[0]!.input.length} input, la rete ne vuole ${shape.sizes[0]}`);
+      throw new Error(`The examples have ${demos[0]!.input.length} inputs, the network expects ${shape.sizes[0]}`);
     }
     this.network = initial ?? createNetwork(shape, this.rng);
   }
@@ -148,7 +148,7 @@ export class ImitationTrainer {
     return this.history.length >= this.options.epochs;
   }
 
-  /** Allena per `epochs` epoche (fino al totale previsto) e restituisce l'ultimo resoconto. */
+  /** Trains for `epochs` epochs (up to the planned total) and returns the latest report. */
   train(epochs = 1): EpochReport | null {
     for (let e = 0; e < epochs && !this.done; e += 1) {
       const order = this.rng.shuffle(Array.from({ length: this.demos.length }, (_, i) => i));
@@ -180,7 +180,7 @@ export class ImitationTrainer {
   }
 }
 
-/** Accuratezza di una rete su un insieme di esempi (quanto spesso sceglie l'azione dell'insegnante). */
+/** Accuracy of a network on a set of examples (how often it chooses the teacher's action). */
 export function accuracy(network: Network, demos: readonly Demo[]): number {
   let correct = 0;
   for (const demo of demos) {
@@ -198,15 +198,15 @@ export function toDemoFile(demos: Demo[], config: SimConfig): DemoFile {
 export function parseDemoFile(data: unknown, config: SimConfig): Demo[] {
   const file = data as Partial<DemoFile> | null;
   if (!file || file.format !== DEMOS_FORMAT || !Array.isArray(file.demos)) {
-    throw new Error(`Non è un file di partite registrate (${DEMOS_FORMAT})`);
+    throw new Error(`Not a recorded-matches file (${DEMOS_FORMAT})`);
   }
   if (file.scenario !== config.scenario || file.memory !== config.sensors.MEMORY) {
-    throw new Error(`Partite registrate nello scenario "${String(file.scenario)}" con memoria "${String(file.memory)}"`);
+    throw new Error(`Matches recorded in scenario "${String(file.scenario)}" with memory "${String(file.memory)}"`);
   }
   const size = brainInputLabels(config).length;
   for (const demo of file.demos) {
     if (!Array.isArray(demo.input) || demo.input.length !== size || !Number.isInteger(demo.action) || demo.action < 0 || demo.action >= ACTIONS.length) {
-      throw new Error('Esempio non valido nel file');
+      throw new Error('Invalid example in the file');
     }
   }
   return file.demos;

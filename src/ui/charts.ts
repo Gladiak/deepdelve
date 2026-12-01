@@ -1,5 +1,5 @@
 /**
- * Grafico della fitness per generazione (DESIGN.md §6.3): massimo, media e mediana.
+ * Fitness chart per generation (DESIGN.md §6.3): max, mean and median.
  */
 
 import type { GenerationStats } from '../evo/population.ts';
@@ -25,14 +25,14 @@ export class FitnessChart {
 
     if (history.length === 0) {
       ctx.fillStyle = text;
-      ctx.fillText('In attesa della prima generazione…', PAD.left, HEIGHT / 2);
+      ctx.fillText('Waiting for the first generation…', PAD.left, HEIGHT / 2);
       return;
     }
 
     const series = [
       { key: 'max' as const, label: 'max', color: cssVar('--pos', '#e8743b'), dash: [] as number[] },
-      { key: 'mean' as const, label: 'media', color: cssVar('--accent', '#3fb6e8'), dash: [] as number[] },
-      { key: 'median' as const, label: 'mediana', color: cssVar('--muted', '#888'), dash: [4, 3] },
+      { key: 'mean' as const, label: 'mean', color: cssVar('--accent', '#3fb6e8'), dash: [] as number[] },
+      { key: 'median' as const, label: 'median', color: cssVar('--muted', '#888'), dash: [4, 3] },
     ];
     const values = history.flatMap((s) => series.map((serie) => s[serie.key]));
     const [yMin, yMax, step] = niceRange(Math.min(0, ...values), Math.max(...values));
@@ -44,7 +44,7 @@ export class FitnessChart {
     const sx = (g: number): number => PAD.left + ((g - xMin) / (xMax - xMin)) * plotW;
     const sy = (v: number): number => PAD.top + (1 - (v - yMin) / (yMax - yMin)) * plotH;
 
-    // griglia e assi
+    // grid and axes
     ctx.strokeStyle = grid;
     ctx.fillStyle = text;
     ctx.lineWidth = 1;
@@ -67,7 +67,7 @@ export class FitnessChart {
     ctx.fillText(`gen ${xMin}`, PAD.left + 18, HEIGHT - PAD.bottom + 8);
     ctx.fillText(`gen ${xMax}`, WIDTH - PAD.right - 22, HEIGHT - PAD.bottom + 8);
 
-    // serie
+    // series
     for (const serie of series) {
       ctx.strokeStyle = serie.color;
       ctx.lineWidth = serie.key === 'max' ? 1.5 : 2;
@@ -86,7 +86,7 @@ export class FitnessChart {
       ctx.setLineDash([]);
     }
 
-    // legenda
+    // legend
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     let lx = WIDTH / 2 - 60;
@@ -106,7 +106,7 @@ export class FitnessChart {
   }
 }
 
-/** Estremi arrotondati e passo "tondo" (1, 2, 5 × 10ⁿ) per le linee della griglia. */
+/** Rounded bounds and a "round" step (1, 2, 5 × 10ⁿ) for the grid lines. */
 function niceRange(min: number, max: number): [number, number, number] {
   if (max - min < 1e-9) {
     return [min - 1, max + 1, 1];

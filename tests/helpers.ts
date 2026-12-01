@@ -9,14 +9,14 @@ const SYMBOLS: Record<string, Tile> = {
   '#': Tile.BEDROCK,
   g: Tile.GOLD,
   m: Tile.MUSHROOM,
-  '@': Tile.EMPTY, // posizione di partenza
+  '@': Tile.EMPTY, // starting position
   '~': Tile.WATER,
   u: Tile.UNSTABLE,
 };
 
 /**
- * Mappa da disegno ASCII, per test leggibili:
- *   . vuoto  d terra  r roccia  # bedrock  g oro  m fungo  @ partenza  ~ acqua  u instabile
+ * Map from an ASCII drawing, for readable tests:
+ *   . empty  d dirt  r rock  # bedrock  g gold  m mushroom  @ start  ~ water  u unstable
  */
 export function mapFromAscii(rows: string[], seed = 0): GeneratedMap {
   const height = rows.length;
@@ -27,7 +27,7 @@ export function mapFromAscii(rows: string[], seed = 0): GeneratedMap {
     [...row].forEach((ch, x) => {
       const tile = SYMBOLS[ch];
       if (tile === undefined) {
-        throw new Error(`Simbolo sconosciuto '${ch}'`);
+        throw new Error(`Unknown symbol '${ch}'`);
       }
       setTile(grid, x, y, tile);
       if (ch === '@') {

@@ -1,7 +1,7 @@
 /**
- * Misure di comportamento, per capire *cosa* ha imparato un nano oltre al
- * numero della fitness (criterio della fase 2: "va verso l'oro in modo
- * intenzionale"; fase 4: di cosa muore).
+ * Behavior measures, to understand *what* a dwarf has learned beyond the
+ * fitness number (phase 2 criterion: "heads toward gold on purpose";
+ * phase 4: what it dies of).
  */
 
 import type { Brain } from '../agent/brain.ts';
@@ -13,11 +13,11 @@ import { ACTION_DELTAS } from '../world/world.ts';
 import { evaluateBrain, Match } from './evaluate.ts';
 
 export interface GoldSeeking {
-  /** Tick in cui il nano sentiva dell'oro entro il raggio. */
+  /** Ticks in which the dwarf sensed gold within the radius. */
   readonly ticksWithGold: number;
-  /** Tra quei tick, quante volte l'azione andava verso l'oro (riduce la distanza di Manhattan). */
+  /** Among those ticks, how often the action went toward the gold (reduces the Manhattan distance). */
   readonly towardGold: number;
-  /** towardGold / ticksWithGold. Un nano a caso con 5 azioni sta intorno a 0.3–0.4. */
+  /** towardGold / ticksWithGold. A random dwarf with 5 actions sits around 0.3–0.4. */
   readonly rate: number;
 }
 
@@ -56,19 +56,19 @@ export interface BehaviorReport {
   readonly ticksAlive: number;
   readonly mushrooms: number;
   readonly towardGold: number;
-  /** Frazione delle partite finite per ogni causa (null = vivo a MAX_TICKS). */
-  readonly deaths: Readonly<Record<DeathCause | 'vivo', number>>;
+  /** Fraction of games ended by each cause ('alive' = still alive at MAX_TICKS). */
+  readonly deaths: Readonly<Record<DeathCause | 'alive', number>>;
 }
 
-/** Riassunto del comportamento di un cervello che gioca da solo su un insieme di mappe. */
+/** Summary of the behavior of a brain playing alone on a set of maps. */
 export function behaviorReport(brain: Brain, maps: readonly GeneratedMap[], config: SimConfig = DEFAULT_SIM_CONFIG): BehaviorReport {
   const evaluation = evaluateBrain(brain, maps, config);
   const n = Math.max(1, evaluation.perMap.length);
   const mean = (f: (m: (typeof evaluation.perMap)[number]) => number): number =>
     evaluation.perMap.reduce((s, m) => s + f(m), 0) / n;
-  const deaths = { energia: 0, annegato: 0, crollo: 0, vivo: 0 };
+  const deaths = { energy: 0, drowned: 0, collapse: 0, alive: 0 };
   for (const m of evaluation.perMap) {
-    deaths[m.deathCause ?? 'vivo'] += 1 / n;
+    deaths[m.deathCause ?? 'alive'] += 1 / n;
   }
   return {
     fitness: evaluation.fitness,
@@ -83,8 +83,8 @@ export function behaviorReport(brain: Brain, maps: readonly GeneratedMap[], conf
 export function formatReport(label: string, r: BehaviorReport): string {
   const pct = (v: number): string => `${Math.round(v * 100)}%`;
   return (
-    `${label}: fitness ${r.fitness.toFixed(2)}, oro ${r.gold.toFixed(2)}/mappa, vita ${r.ticksAlive.toFixed(0)} tick, ` +
-    `funghi ${r.mushrooms.toFixed(1)}, verso l'oro ${pct(r.towardGold)} · morti: energia ${pct(r.deaths.energia)}, ` +
-    `annegati ${pct(r.deaths.annegato)}, crolli ${pct(r.deaths.crollo)}, vivi ${pct(r.deaths.vivo)}`
+    `${label}: fitness ${r.fitness.toFixed(2)}, gold ${r.gold.toFixed(2)}/map, life ${r.ticksAlive.toFixed(0)} ticks, ` +
+    `mushrooms ${r.mushrooms.toFixed(1)}, toward gold ${pct(r.towardGold)} · deaths: energy ${pct(r.deaths.energy)}, ` +
+    `drowned ${pct(r.deaths.drowned)}, collapse ${pct(r.deaths.collapse)}, alive ${pct(r.deaths.alive)}`
   );
 }

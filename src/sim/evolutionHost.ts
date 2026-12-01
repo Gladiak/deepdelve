@@ -1,11 +1,11 @@
 /**
- * Il "motore" dell'evoluzione in background, indipendente da dove gira:
- * un Web Worker nel browser (`worker.ts`) o un worker_thread di Node per il
- * terminale (`../tui/evolveWorker.ts`). Riceve i messaggi di `protocol.ts` e
- * risponde con `post`.
+ * The background evolution "engine", independent of where it runs: a Web
+ * Worker in the browser (`worker.ts`) or a Node worker_thread for the terminal
+ * (`../tui/evolveWorker.ts`). It receives the messages of `protocol.ts` and
+ * answers with `post`.
  *
- * Tra una generazione e l'altra cede il controllo (setTimeout 0) per poter
- * ricevere un eventuale messaggio `stop` o `init`.
+ * Between generations it yields control (setTimeout 0) so it can receive a
+ * `stop` or `init` message.
  */
 
 import { scenarioConfig } from '../config.ts';
@@ -15,7 +15,7 @@ import type { TopGenome, WorkerRequest, WorkerResponse } from './protocol.ts';
 
 export function createEvolutionHost(post: (message: WorkerResponse) => void): (message: WorkerRequest) => void {
   let population: Population | NeatPopulation | null = null;
-  /** Ogni `run`, `stop` o `init` incrementa il token: un ciclo con un token vecchio si ferma. */
+  /** Every `run`, `stop` or `init` bumps the token: a loop holding an old token stops. */
   let token = 0;
 
   const yieldToMessages = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -34,7 +34,7 @@ export function createEvolutionHost(post: (message: WorkerResponse) => void): (m
         post({ type: 'generation', stats: last.stats });
         await yieldToMessages();
       }
-      // dopo un `init` la popolazione è cambiata: i risultati vecchi non interessano più
+      // after an `init` the population has changed: the old results no longer matter
       if (last && pop === population) {
         post({
           type: 'done',

@@ -1,12 +1,12 @@
 /**
- * Confronto tra genomi salvati, sulle stesse mappe mai viste.
+ * Compares saved genomes on the same never-seen maps.
  *
  *   npm run compare -- genomes/alpha-champion.json genomes/deep-champion.json
  *   npm run compare -- --maps 50 --seed 7 --versus genomes/a.json genomes/b.json
  *
- * Ogni genoma gioca nel proprio scenario. Con `--versus` i genomi (dello stesso
- * scenario) giocano anche tutti insieme nella stessa miniera, per vedere chi
- * prende più oro quando bisogna contenderselo.
+ * Every genome plays in its own scenario. With `--versus` the genomes (of the
+ * same scenario) also all play together in the same mine, to see who gets more
+ * gold when they have to compete for it.
  */
 
 import { readFileSync } from 'node:fs';
@@ -32,22 +32,22 @@ const { values, positionals } = parseArgs({
 });
 
 if (positionals.length === 0 && !values.random) {
-  console.error('Uso: npm run compare -- [--maps N] [--seed S] [--versus] file1.json file2.json ...');
+  console.error('Usage: npm run compare -- [--maps N] [--seed S] [--versus] file1.json file2.json ...');
   process.exit(1);
 }
 
 const seed = Number(values.seed);
 const mapCount = Number(values.maps);
 const loaded = positionals.map((path) => ({ name: basename(path, '.json'), ...loadBrain(JSON.parse(readFileSync(path, 'utf8'))) }));
-// --random classic|deep: una rete a strati con pesi casuali (Xavier), come riferimento
+// --random classic|deep: a layered network with random weights (Xavier), as a baseline
 if (values.random) {
   const config = scenarioConfig(values.random as ScenarioId);
   const shape = brainShape(config);
   const file = toGenomeFile(encode(createNetwork(shape, new Rng(seed))), shape, {}, config.scenario, config.sensors.MEMORY, config.sensors.VIEW);
-  loaded.unshift({ name: 'rete-casuale', ...loadBrain(file) });
+  loaded.unshift({ name: 'random-network', ...loadBrain(file) });
 }
 
-console.log(`Confronto su ${mapCount} mappe di prova (seed ${seed}), ogni nano da solo:`);
+console.log(`Comparison on ${mapCount} test maps (seed ${seed}), each dwarf alone:`);
 const width = Math.max(...loaded.map((l) => l.name.length)) + 2;
 for (const entry of loaded) {
   const maps = testMaps(seed, mapCount, entry.config);
@@ -57,14 +57,14 @@ for (const entry of loaded) {
 if (values.versus) {
   const scenario = loaded[0]!.config.scenario;
   if (loaded.some((l) => l.config.scenario !== scenario)) {
-    throw new Error('--versus richiede genomi dello stesso scenario');
+    throw new Error('--versus requires genomes of the same scenario');
   }
   const config = loaded[0]!.config;
   const maps = testMaps(seed, mapCount, config);
   const gold = loaded.map(() => 0);
   const wins = loaded.map(() => 0);
   for (const map of maps) {
-    // ogni genoma ha un cervello suo per partita (la memoria è per-nano)
+    // every genome gets its own brain per game (memory is per dwarf)
     const brains: Brain[] = loaded.map((l) => loadBrain(l.file).brain);
     const match = new Match(map, brains, config, loaded.map((l) => l.config.sensors));
     match.run();
@@ -75,8 +75,8 @@ if (values.versus) {
       if (g === best) wins[i]! += 1 / golds.filter((x) => x === best).length;
     });
   }
-  console.log(`\nTutti insieme nella stessa miniera (${scenario}, ${mapCount} mappe):`);
+  console.log(`\nAll together in the same mine (${scenario}, ${mapCount} maps):`);
   loaded.forEach((l, i) => {
-    console.log(`  ${l.name.padEnd(width)}oro medio ${(gold[i]! / mapCount).toFixed(2)}, vittorie ${wins[i]!.toFixed(1)}`);
+    console.log(`  ${l.name.padEnd(width)}mean gold ${(gold[i]! / mapCount).toFixed(2)}, wins ${wins[i]!.toFixed(1)}`);
   });
 }

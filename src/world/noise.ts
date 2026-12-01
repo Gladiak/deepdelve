@@ -1,14 +1,14 @@
 /**
- * Value noise 2D frattale, portato da nodeDwarves (`src/state/terrain.js`).
+ * Fractal 2D value noise, ported from nodeDwarves (`src/state/terrain.js`).
  *
- * L'idea: a ogni punto intero (x, y) della griglia si assegna un valore
- * pseudo-casuale in [0, 1] (con un hash: niente stato, sempre lo stesso per
- * lo stesso seed). Tra i punti interi si interpola in modo morbido. Sommando
- * più "ottave" a frequenza crescente e ampiezza decrescente si ottengono
- * forme naturali: grandi gallerie con bordi frastagliati.
+ * The idea: every integer point (x, y) of the grid gets a pseudo-random value
+ * in [0, 1] (from a hash: no state, always the same for the same seed).
+ * Between integer points we interpolate smoothly. Summing several "octaves"
+ * with rising frequency and falling amplitude gives natural shapes: large
+ * tunnels with jagged edges.
  */
 
-/** Valore pseudo-casuale in [0, 1] per il punto intero (x, y). */
+/** Pseudo-random value in [0, 1] for the integer point (x, y). */
 function latticeValue(x: number, y: number, seed: number): number {
   let h = (seed >>> 0) ^ Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -16,7 +16,7 @@ function latticeValue(x: number, y: number, seed: number): number {
   return h / 4294967295;
 }
 
-/** Curva "smoothstep": 3t² - 2t³, rende l'interpolazione morbida ai bordi delle celle. */
+/** "Smoothstep" curve: 3t² - 2t³, makes the interpolation smooth at cell edges. */
 function fade(t: number): number {
   return t * t * (3 - 2 * t);
 }
@@ -25,7 +25,7 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-/** Value noise a una sola ottava, in [0, 1]. */
+/** Single-octave value noise, in [0, 1]. */
 export function smoothValueNoise(x: number, y: number, seed: number): number {
   const x0 = Math.floor(x);
   const y0 = Math.floor(y);
@@ -37,8 +37,8 @@ export function smoothValueNoise(x: number, y: number, seed: number): number {
 }
 
 /**
- * Somma di `octaves` ottave: ogni ottava ha frequenza × `lacunarity` e
- * ampiezza × `persistence` rispetto alla precedente. Risultato in [0, 1].
+ * Sum of `octaves` octaves: each octave has frequency × `lacunarity` and
+ * amplitude × `persistence` relative to the previous one. Result in [0, 1].
  */
 export function fractalNoise(
   x: number,
@@ -53,7 +53,7 @@ export function fractalNoise(
   let value = 0;
   let max = 0;
   for (let i = 0; i < octaves; i += 1) {
-    // seed diverso per ottava, così le ottave non sono allineate tra loro
+    // a different seed per octave, so the octaves do not line up with each other
     value += smoothValueNoise(x * frequency, y * frequency, seed + i * 1013) * amplitude;
     max += amplitude;
     amplitude *= persistence;

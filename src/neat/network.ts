@@ -1,11 +1,11 @@
 /**
- * Da un genoma NEAT a una rete che si può eseguire, e il cervello del nano
- * che la usa.
+ * From a NEAT genome to a network that can be executed, and the dwarf's brain
+ * that uses it.
  *
- * Senza strati fissi l'ordine di calcolo si ricava dal grafo: ordinamento
- * topologico (ogni nodo dopo tutti quelli che lo alimentano). Per il
- * disegno, lo "strato" di un nodo è la lunghezza del cammino più lungo
- * dagli input.
+ * Without fixed layers the computation order is derived from the graph: a
+ * topological sort (every node after all the nodes that feed into it). For
+ * drawing, the "layer" of a node is the length of the longest path
+ * from the inputs.
  */
 
 import { brainInputLabels, memorySize, type Brain, type BrainTrace, type Decision } from '../agent/brain.ts';
@@ -15,11 +15,11 @@ import { biasId, outputId, type NeatGenome, type NodeKind } from './genome.ts';
 
 export interface CompiledNeat {
   readonly genome: NeatGenome;
-  /** Posizione di ogni nodo nell'array dei valori (versione veloce di `activate`). */
+  /** Position of each node in the values array (fast version of `activate`). */
   readonly index: ReadonlyMap<number, number>;
-  /** Per ogni nodo da calcolare, in ordine: posizione, è nascosto?, ingressi (posizioni e pesi). */
+  /** For each node to compute, in order: position, is it hidden?, inputs (positions and weights). */
   readonly plan: ReadonlyArray<{ readonly at: number; readonly hidden: boolean; readonly from: Int32Array; readonly weights: Float64Array }>;
-  /** Nodi nascosti e di output in ordine di calcolo. */
+  /** Hidden and output nodes in computation order. */
   readonly order: readonly number[];
   readonly incoming: ReadonlyMap<number, ReadonlyArray<{ from: number; weight: number }>>;
   readonly layer: ReadonlyMap<number, number>;
@@ -41,7 +41,7 @@ export function compile(genome: NeatGenome): CompiledNeat {
     outgoing.get(c.from)!.push(c.to);
     indegree.set(c.to, indegree.get(c.to)! + 1);
   }
-  // Kahn: si parte dai nodi senza ingressi (input, bias e nascosti isolati)
+  // Kahn: start from the nodes with no incoming edges (inputs, bias and isolated hidden nodes)
   const queue = genome.nodes.filter((n) => indegree.get(n.id) === 0).map((n) => n.id);
   const layer = new Map<number, number>(queue.map((id) => [id, 0]));
   const sorted: number[] = [];
@@ -55,11 +55,11 @@ export function compile(genome: NeatGenome): CompiledNeat {
     }
   }
   if (sorted.length !== genome.nodes.length) {
-    throw new Error('Il genoma NEAT contiene un ciclo');
+    throw new Error('The NEAT genome contains a cycle');
   }
   const kinds = new Map(genome.nodes.map((n) => [n.id, n.kind]));
   const order = sorted.filter((id) => kinds.get(id) === 'hidden' || kinds.get(id) === 'output');
-  // nascosti isolati e senza ingressi: strato 1, non 0 (non sono input)
+  // isolated hidden nodes with no inputs: layer 1, not 0 (they are not inputs)
   for (const n of genome.nodes) {
     if (n.kind === 'hidden' && (layer.get(n.id) ?? 0) === 0) layer.set(n.id, 1);
   }
@@ -77,13 +77,13 @@ export function compile(genome: NeatGenome): CompiledNeat {
 }
 
 /**
- * Come `activate`, ma con un array al posto della mappa (molto più veloce):
- * values[index.get(id)] è il valore del nodo `id`.
+ * Like `activate`, but with an array instead of the map (much faster):
+ * values[index.get(id)] is the value of node `id`.
  */
 export function activateFast(net: CompiledNeat, input: ArrayLike<number>): Float64Array {
   const { genome } = net;
   if (input.length !== genome.inputs) {
-    throw new RangeError(`La rete NEAT vuole ${genome.inputs} input, ricevuti ${input.length}`);
+    throw new RangeError(`The NEAT network expects ${genome.inputs} inputs, got ${input.length}`);
   }
   const values = new Float64Array(genome.nodes.length);
   for (let i = 0; i < genome.inputs; i += 1) values[net.index.get(i)!] = input[i] as number;
@@ -98,11 +98,11 @@ export function activateFast(net: CompiledNeat, input: ArrayLike<number>): Float
   return values;
 }
 
-/** Calcola tutti i nodi: input = vettore dato, bias = 1, nascosti tanh, output lineari. */
+/** Computes all nodes: inputs = given vector, bias = 1, hidden tanh, linear outputs. */
 export function activate(net: CompiledNeat, input: ArrayLike<number>): Map<number, number> {
   const { genome } = net;
   if (input.length !== genome.inputs) {
-    throw new RangeError(`La rete NEAT vuole ${genome.inputs} input, ricevuti ${input.length}`);
+    throw new RangeError(`The NEAT network expects ${genome.inputs} inputs, got ${input.length}`);
   }
   const values = new Map<number, number>();
   for (let i = 0; i < genome.inputs; i += 1) values.set(i, input[i] as number);
@@ -117,7 +117,7 @@ export function activate(net: CompiledNeat, input: ArrayLike<number>): Map<numbe
   return values;
 }
 
-/** Cervello NEAT: stessa interfaccia della rete a strati, memoria "none" o "action". */
+/** NEAT brain: same interface as the layered network, memory "none" or "action". */
 export class NeatBrain implements Brain {
   readonly kind = 'neat';
   readonly net: CompiledNeat;
@@ -127,14 +127,14 @@ export class NeatBrain implements Brain {
 
   constructor(genome: NeatGenome, config: SimConfig) {
     if (config.sensors.MEMORY === 'hidden') {
-      throw new Error('NEAT qui supporta la memoria "none" o "action"');
+      throw new Error('NEAT here supports memory "none" or "action" only');
     }
     this.net = compile(genome);
     this.inputLabels = brainInputLabels(config);
     this.memory = memorySize(config.sensors.MEMORY, config.hidden);
     this.state = new Float64Array(this.memory);
     if (this.inputLabels.length !== genome.inputs) {
-      throw new RangeError(`Il genoma NEAT ha ${genome.inputs} input, lo scenario ne prevede ${this.inputLabels.length}`);
+      throw new RangeError(`The NEAT genome has ${genome.inputs} inputs, the scenario expects ${this.inputLabels.length}`);
     }
   }
 
@@ -166,7 +166,7 @@ export class NeatBrain implements Brain {
     this.state.fill(0);
   }
 
-  /** Il grafo senza attivazioni, per mostrarlo prima del primo tick. */
+  /** The graph without activations, to show it before the first tick. */
   idleTrace(): BrainTrace {
     return {
       kind: 'graph',

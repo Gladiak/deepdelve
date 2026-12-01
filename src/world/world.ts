@@ -1,18 +1,25 @@
 /**
- * Stato del mondo e regole del tick (DESIGN.md §3.3).
+ * World state and tick rules (DESIGN.md §3.3).
  *
- * Il mondo non sa chi controlla i nani: riceve un'azione per nano (dalla
- * tastiera o da una rete neurale) e applica le regole. Non dipende dal DOM,
- * quindi gira identico nel browser, nel Worker e nei test.
+ * The world does not know who controls the dwarves: it receives one action per
+ * dwarf (from the keyboard or from a neural network) and applies the rules. It
+ * does not depend on the DOM, so it runs identically in the browser, in the
+ * Worker and in the tests.
  *
- * Fase 4:
- *   - acqua: attraversabile ma costa WATER_COST in più; dopo DROWN_TICKS tick
- *     consecutivi in acqua il nano annega
- *   - roccia instabile: si scava (costa poco), ma dopo COLLAPSE_DELAY tick
- *     crolla: le celle vuote nel raggio diventano detriti e chi c'è dentro muore
- *   - più nani nella stessa miniera: non si bloccano a vicenda, ma l'oro
- *     scavato da uno non c'è più per gli altri. L'ordine in cui agiscono
- *     ruota a ogni tick, così nessuno è sempre il primo
+ * Phase 4:
+ *   - water: passable but costs WATER_COST extra; after DROWN_TICKS consecutive
+ *     ticks in water the dwarf drowns
+ *   - unstable rock: can be dug (cheaply), but after COLLAPSE_DELAY ticks it
+ *     collapses: the empty cells in the radius become rubble and whoever is
+ *     inside dies
+ *   - several dwarves in the same mine: they do not block each other, but gold
+ *     dug by one is gone for the others. The order in which they act rotates
+ *     every tick, so nobody always goes first
+ *
+ * Phase 6 (infinite mine):
+ *   - ladder: a dwarf that steps onto it has cleared the level and leaves the
+ *     map (it stays alive, with the energy and gold it had, but no longer acts)
+ *   - gas: passable, but costs GAS_COST extra on every tick spent inside it
  */
 
 import { WORLD, type Action, type WorldConfig } from '../config.ts';
@@ -20,7 +27,7 @@ import { cloneGrid, getTile, setTile, type Grid, type Point } from './grid.ts';
 import type { GeneratedMap } from './mapgen.ts';
 import { digCost, isDiggable, isPassable, Tile } from './tiles.ts';
 
-export type DeathCause = 'energia' | 'annegato' | 'crollo';
+export type DeathCause = 'energy' | 'drowned' | 'collapse';
 
 export interface Dwarf {
   readonly id: number;
@@ -30,27 +37,31 @@ export interface Dwarf {
   alive: boolean;
   deathCause: DeathCause | null;
   gold: number;
-  /** Celle visitate almeno una volta (1 = visitata), per la fitness di esplorazione. */
+  /** Cells visited at least once (1 = visited), for the exploration fitness. */
   readonly visited: Uint8Array;
   uniqueVisited: number;
-  /** Tick in cui il nano non si è spostato e non ha scavato. */
+  /** Ticks in which the dwarf neither moved nor dug. */
   idleTicks: number;
   ticksAlive: number;
   digs: number;
   mushroomsEaten: number;
-  /** Tick consecutivi passati in acqua. */
+  /** Consecutive ticks spent in water. */
   waterTicks: number;
   lastAction: Action | null;
   lastOutcome: Outcome | null;
+  /** Reached the ladder (phase 6): it has finished the level and no longer acts. */
+  escaped: boolean;
+  /** Tick in which it reached the ladder (-1 if it never got there). */
+  escapeTick: number;
 }
 
-/** Cosa è successo applicando un'azione. */
-export type Outcome = 'move' | 'eat' | 'swim' | 'dig' | 'dig-gold' | 'dig-unstable' | 'bump' | 'idle' | 'dead';
+/** What happened when an action was applied. */
+export type Outcome = 'move' | 'eat' | 'swim' | 'gas' | 'exit' | 'dig' | 'dig-gold' | 'dig-unstable' | 'bump' | 'idle' | 'dead';
 
 export interface PendingCollapse {
   readonly x: number;
   readonly y: number;
-  /** Tick (valore di world.tick) alla cui fine avviene il crollo. */
+  /** Tick (value of world.tick) at whose end the collapse happens. */
   readonly at: number;
 }
 
@@ -61,7 +72,7 @@ export interface World {
   readonly start: Point;
   readonly dwarves: Dwarf[];
   readonly pendingCollapses: PendingCollapse[];
-  /** Crolli avvenuti (per la UI). */
+  /** Collapses that have happened (for the UI). */
   readonly collapses: Array<PendingCollapse & { readonly victims: number }>;
   tick: number;
 }
@@ -74,7 +85,7 @@ export const ACTION_DELTAS: Readonly<Record<Action, Point>> = {
   IDLE: { x: 0, y: 0 },
 };
 
-/** Crea un mondo da una mappa generata (la griglia viene copiata: la mappa resta intatta). */
+/** Creates a world from a generated map (the grid is copied: the map stays untouched). */
 export function createWorld(map: GeneratedMap, dwarfCount = 1, config: WorldConfig = WORLD): World {
   const grid = cloneGrid(map.grid);
   const dwarves: Dwarf[] = [];
@@ -96,6 +107,8 @@ export function createWorld(map: GeneratedMap, dwarfCount = 1, config: WorldConf
       waterTicks: 0,
       lastAction: null,
       lastOutcome: null,
+      escaped: false,
+      escapeTick: -1,
     };
     markVisited(dwarf, grid);
     dwarves.push(dwarf);
@@ -104,15 +117,18 @@ export function createWorld(map: GeneratedMap, dwarfCount = 1, config: WorldConf
 }
 
 /**
- * Applica l'azione di un nano (punto 2-4 del tick):
- *   - cella attraversabile → si sposta (mangia il fungo; in acqua paga di più)
- *   - cella scavabile → scava e resta fermo (oro +1; la roccia instabile crollerà)
- *   - bedrock o IDLE → nessun effetto (tick fermo)
- * poi scala l'energia: TICK_COST + eventuali costi di scavo e acqua.
+ * Applies one dwarf's action (steps 2-4 of the tick):
+ *   - passable cell → it moves (eats the mushroom; pays more in water)
+ *   - diggable cell → it digs and stays in place (gold +1; unstable rock will collapse)
+ *   - bedrock or IDLE → no effect (idle tick)
+ * then subtracts energy: TICK_COST + any digging and water costs.
  */
 export function applyAction(world: World, dwarf: Dwarf, action: Action): Outcome {
   if (!dwarf.alive) {
     return 'dead';
+  }
+  if (dwarf.escaped) {
+    return 'exit';
   }
   const { config, grid } = world;
   let cost = config.TICK_COST;
@@ -135,6 +151,15 @@ export function applyAction(world: World, dwarf: Dwarf, action: Action): Outcome
         outcome = 'eat';
       }
       markVisited(dwarf, grid);
+      if (target === Tile.LADDER) {
+        // level cleared: no cost for this tick, the dwarf leaves
+        dwarf.escaped = true;
+        dwarf.escapeTick = world.tick;
+        dwarf.ticksAlive += 1;
+        dwarf.lastAction = action;
+        dwarf.lastOutcome = 'exit';
+        return 'exit';
+      }
     } else if (isDiggable(target)) {
       cost += digCost(target, config);
       dwarf.digs += 1;
@@ -157,7 +182,7 @@ export function applyAction(world: World, dwarf: Dwarf, action: Action): Outcome
     dwarf.idleTicks += 1;
   }
 
-  // acqua: costa di più e, se ci si resta troppo, si annega
+  // water: costs more and, if you stay in too long, you drown
   if (getTile(grid, dwarf.x, dwarf.y) === Tile.WATER) {
     cost += config.WATER_COST;
     dwarf.waterTicks += 1;
@@ -167,23 +192,29 @@ export function applyAction(world: World, dwarf: Dwarf, action: Action): Outcome
   } else {
     dwarf.waterTicks = 0;
   }
+  if (getTile(grid, dwarf.x, dwarf.y) === Tile.GAS) {
+    cost += config.GAS_COST;
+    if (outcome === 'move') {
+      outcome = 'gas';
+    }
+  }
 
   dwarf.energy -= cost;
   dwarf.ticksAlive += 1;
   dwarf.lastAction = action;
   dwarf.lastOutcome = outcome;
   if (dwarf.waterTicks > config.DROWN_TICKS) {
-    kill(dwarf, 'annegato');
+    kill(dwarf, 'drowned');
   } else if (dwarf.energy <= 0) {
-    kill(dwarf, 'energia');
+    kill(dwarf, 'energy');
   }
   return outcome;
 }
 
 /**
- * Un tick completo: un'azione per ogni nano, poi i crolli in scadenza, poi
- * avanza il contatore. `actions[i]` è l'azione del nano con id i; l'ordine in
- * cui vengono applicate ruota a ogni tick.
+ * One full tick: one action per dwarf, then the collapses that are due, then
+ * the counter advances. `actions[i]` is the action of the dwarf with id i; the
+ * order in which they are applied rotates every tick.
  */
 export function stepWorld(world: World, actions: readonly Action[]): Outcome[] {
   const n = world.dwarves.length;
@@ -197,7 +228,7 @@ export function stepWorld(world: World, actions: readonly Action[]): Outcome[] {
   return outcomes;
 }
 
-/** Il nano è dentro l'area di un crollo in arrivo? (quello che "sente" come pericolo) */
+/** Is the dwarf inside the area of an upcoming collapse? (what it "senses" as danger) */
 export function inCollapseZone(world: World, p: Point): boolean {
   const r = world.config.COLLAPSE_RADIUS;
   return world.pendingCollapses.some((c) => Math.max(Math.abs(c.x - p.x), Math.abs(c.y - p.y)) <= r);
@@ -214,14 +245,14 @@ function resolveCollapses(world: World): void {
       for (let dx = -r; dx <= r; dx += 1) {
         const t = getTile(world.grid, c.x + dx, c.y + dy);
         if (t === Tile.EMPTY || t === Tile.MUSHROOM) {
-          setTile(world.grid, c.x + dx, c.y + dy, Tile.DIRT); // detriti
+          setTile(world.grid, c.x + dx, c.y + dy, Tile.DIRT); // rubble
         }
       }
     }
     let victims = 0;
     for (const dwarf of world.dwarves) {
-      if (dwarf.alive && Math.max(Math.abs(dwarf.x - c.x), Math.abs(dwarf.y - c.y)) <= r) {
-        kill(dwarf, 'crollo');
+      if (dwarf.alive && !dwarf.escaped && Math.max(Math.abs(dwarf.x - c.x), Math.abs(dwarf.y - c.y)) <= r) {
+        kill(dwarf, 'collapse');
         victims += 1;
       }
     }
@@ -232,9 +263,14 @@ function resolveCollapses(world: World): void {
   world.pendingCollapses.push(...remaining);
 }
 
-/** La valutazione finisce dopo MAX_TICKS o quando non resta nessun nano vivo. */
+/** The dwarf is still playing: alive and not yet out through the ladder. */
+export function isActive(dwarf: Dwarf): boolean {
+  return dwarf.alive && !dwarf.escaped;
+}
+
+/** The evaluation ends after MAX_TICKS or when no dwarf is playing any more. */
 export function isOver(world: World): boolean {
-  return world.tick >= world.config.MAX_TICKS || world.dwarves.every((d) => !d.alive);
+  return world.tick >= world.config.MAX_TICKS || !world.dwarves.some(isActive);
 }
 
 function kill(dwarf: Dwarf, cause: DeathCause): void {

@@ -1,10 +1,10 @@
 /**
- * Deep Delve nel terminale: le stesse tre modalità del browser (Evoluzione,
- * Campione, Gioca) con la miniera disegnata nel charset di nodeDwarves e il
- * cervello del nano selezionato riassunto in testo.
+ * The Deep Delve lab in the terminal: the same three modes as the browser
+ * (Evolve, Champion, Play) with the mine drawn in the nodeDwarves charset and
+ * the selected dwarf's brain summarized as text.
  *
- * L'evoluzione gira in un worker_thread (stesso codice del Web Worker),
- * quindi lo schermo resta reattivo anche in turbo.
+ * Evolution runs in a worker_thread (same code as the Web Worker), so the
+ * screen stays responsive even in turbo.
  */
 
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -43,7 +43,7 @@ export interface AppOptions {
   readonly runSeed: number;
   readonly mapSeed: number;
   readonly colorMode: ColorMode;
-  /** File di genoma da caricare come campione. */
+  /** Genome file to load as the champion. */
   readonly genome?: string;
 }
 
@@ -51,7 +51,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SPEEDS = [1, 2, 5, 10, 20, 50, 100, 250];
 const TOP_COUNT = 10;
 
-// colori dell'interfaccia (dalla palette di nodeDwarves: cornici grigie, titoli ciano, avvisi gialli)
+// interface colors (from the nodeDwarves palette: gray frames, cyan titles, yellow warnings)
 const C = {
   frame: [104, 98, 92] as Rgb,
   title: [96, 220, 235] as Rgb,
@@ -70,17 +70,19 @@ interface Champion {
   readonly config: SimConfig;
 }
 
-const DEATH_TEXT: Record<DeathCause, string> = { energia: 'sfinito', annegato: 'annegato', crollo: 'sepolto' };
+const DEATH_TEXT: Record<DeathCause, string> = { energy: 'exhausted', drowned: 'drowned', collapse: 'buried' };
 const OUTCOME_TEXT: Record<string, string> = {
-  move: 'si sposta',
-  eat: 'mangia un fungo',
-  swim: 'nuota',
-  dig: 'scava',
-  'dig-gold': 'scava oro!',
-  'dig-unstable': 'scava roccia instabile!',
-  bump: 'sbatte sul bedrock',
-  idle: 'resta fermo',
-  dead: 'morto',
+  move: 'moves',
+  eat: 'eats a mushroom',
+  swim: 'swims',
+  gas: 'is in gas!',
+  exit: 'takes the ladder!',
+  dig: 'digs',
+  'dig-gold': 'digs gold!',
+  'dig-unstable': 'digs unstable rock!',
+  bump: 'bumps into bedrock',
+  idle: 'stays still',
+  dead: 'dead',
 };
 
 export class TerminalApp {
@@ -92,13 +94,15 @@ export class TerminalApp {
   private readonly colorMode: ColorMode;
 
   private playing = true;
-  private speedIndex = 4;
+  private speedIndex = 3; // 10 ticks/s: slow enough to follow a dwarf
   private accumulator = 0;
   private message = '';
   private messageBad = false;
   private help = false;
+  /** The dwarves of the other copies of the mine: hidden, otherwise they walk over the rock. */
+  private showGhosts = false;
 
-  // evoluzione
+  // evolve
   private worker: Worker | null = null;
   private awaitingReady = true;
   private workerBusy = false;
@@ -109,14 +113,14 @@ export class TerminalApp {
   private evolveReplay: Replay | null = null;
   private evolveSelected = 0;
 
-  // campione
+  // champion
   private catalog: Champion[] = [];
   private champion: Champion | null = null;
   private championReplay: Replay | null = null;
   private championSelected = 0;
   private arena = false;
 
-  // gioco manuale
+  // manual play
   private manualWorld: World | null = null;
   private shadow: Brain | null = null;
   private shadowDecision: Decision | null = null;
@@ -127,6 +131,10 @@ export class TerminalApp {
 
   private timer: NodeJS.Timeout | null = null;
   private lastFrame = performance.now();
+  /** The last screen sent to the terminal: only what changes gets rewritten. */
+  private lastScreen: Screen | null = null;
+  /** Every so often everything is rewritten (without clearing), in case the terminal lost something. */
+  private framesSinceRepaint = 0;
 
   constructor(options: AppOptions) {
     this.scenario = options.scenario;
@@ -146,7 +154,7 @@ export class TerminalApp {
   }
 
   // -------------------------------------------------------------------------
-  // Avvio e chiusura
+  // Start and shutdown
   // -------------------------------------------------------------------------
 
   start(): void {
@@ -157,13 +165,17 @@ export class TerminalApp {
     stdin.on('keypress', (str: string | undefined, key: { name?: string; ctrl?: boolean; shift?: boolean; sequence?: string }) =>
       this.onKey(str ?? '', key ?? {}),
     );
-    process.stdout.write('\x1b[?1049h\x1b[?25l\x1b[2J'); // schermo alternativo, cursore nascosto
-    process.stdout.on('resize', () => process.stdout.write('\x1b[2J'));
+    process.stdout.write('\x1b[?1049h\x1b[?25l\x1b[2J'); // alternate screen, hidden cursor
+    process.stdout.on('resize', () => {
+      this.lastScreen = null; // the next frame redraws everything
+    });
     process.on('exit', () => this.restoreTerminal());
     this.startWorker();
     this.startRun();
     this.enterMode(this.mode);
-    this.timer = setInterval(() => this.frame(), 33);
+    // 20 frames per second like the default speed (20 ticks/s): one tick per
+    // frame, smooth movement; at higher speeds, more ticks per frame
+    this.timer = setInterval(() => this.frame(), 50);
   }
 
   private restoreTerminal(): void {
@@ -178,13 +190,13 @@ export class TerminalApp {
     process.exit(0);
   }
 
-  /** Una sola schermata su stdout, senza tastiera (per provare l'interfaccia o in CI). */
+  /** A single screen on stdout, no keyboard (to try the interface or in CI). */
   snapshot(ticks: number, width: number, height: number): string {
     this.enterMode(this.mode);
     if (this.mode === 'evolve') {
-      // senza worker: una generazione valutata subito
+      // no worker: one generation evaluated right away
       this.lastTop = [];
-      this.message = 'istantanea: per l\'evoluzione dal vivo avvia senza --snapshot';
+      this.message = 'snapshot: for live evolution start without --snapshot';
     }
     const replay = this.currentReplay();
     for (let i = 0; i < ticks; i += 1) {
@@ -200,7 +212,7 @@ export class TerminalApp {
   }
 
   // -------------------------------------------------------------------------
-  // Genomi
+  // Genomes
   // -------------------------------------------------------------------------
 
   private loadCatalog(): void {
@@ -209,7 +221,7 @@ export class TerminalApp {
       try {
         this.catalog.push(this.championFromFile(join(dir, file)));
       } catch {
-        // un file non valido non deve impedire l'avvio
+        // an invalid file must not prevent startup
       }
     }
   }
@@ -234,13 +246,13 @@ export class TerminalApp {
   }
 
   // -------------------------------------------------------------------------
-  // Evoluzione (worker_thread)
+  // Evolution (worker_thread)
   // -------------------------------------------------------------------------
 
   private startWorker(): void {
     this.worker = new Worker(new URL('./evolveWorker.ts', import.meta.url));
     this.worker.on('message', (message: WorkerResponse) => this.onWorker(message));
-    this.worker.on('error', (error: Error) => this.say(`Errore nel worker: ${error.message}`, true));
+    this.worker.on('error', (error: Error) => this.say(`Worker error: ${error.message}`, true));
   }
 
   private send(message: WorkerRequest): void {
@@ -269,11 +281,11 @@ export class TerminalApp {
         this.evolveReplay = this.buildEvolveReplay(message.stats, message.top);
         this.evolveSelected = 0;
         this.playing = true;
-        if (message.stopped) this.say(`Turbo interrotto alla generazione ${message.stats.generation}.`);
+        if (message.stopped) this.say(`Turbo stopped at generation ${message.stats.generation}.`);
         break;
       case 'error':
         this.workerBusy = false;
-        this.say(`Errore nel worker: ${message.message}`, true);
+        this.say(`Worker error: ${message.message}`, true);
         break;
     }
   }
@@ -296,7 +308,7 @@ export class TerminalApp {
   }
 
   // -------------------------------------------------------------------------
-  // Repliche
+  // Replays
   // -------------------------------------------------------------------------
 
   private brainFromTop(top: TopGenome, cfg: SimConfig): Brain {
@@ -356,7 +368,7 @@ export class TerminalApp {
   }
 
   // -------------------------------------------------------------------------
-  // Gioco manuale
+  // Manual play
   // -------------------------------------------------------------------------
 
   private startManual(): void {
@@ -391,7 +403,7 @@ export class TerminalApp {
   private trainStudent(): void {
     if (this.training) return;
     if (this.demos.length === 0) {
-      this.say('Nessuna mossa registrata: premi o per registrare, poi gioca.', true);
+      this.say('No moves recorded: press o to record, then play.', true);
       return;
     }
     const cfg = this.config();
@@ -400,26 +412,26 @@ export class TerminalApp {
     this.recording = false;
     const step = (): void => {
       const report = trainer.train(4);
-      if (report) this.say(`Allievo: epoca ${report.epoch}/80 · imita le tue mosse nel ${(report.accuracy * 100).toFixed(0)}% dei casi`);
+      if (report) this.say(`Student: epoch ${report.epoch}/80 · copies your moves ${(report.accuracy * 100).toFixed(0)}% of the time`);
       if (!trainer.done) {
         setImmediate(step);
         return;
       }
       this.training = false;
-      const meta: GenomeMeta = { savedAt: new Date().toISOString(), note: `imitation learning da ${this.demos.length} mosse` };
+      const meta: GenomeMeta = { savedAt: new Date().toISOString(), note: `imitation learning from ${this.demos.length} moves` };
       const file = toGenomeFile(encode(trainer.network), trainer.network.shape, meta, cfg.scenario, cfg.sensors.MEMORY, cfg.sensors.VIEW);
-      const student: Champion = { name: 'Allievo (tue mosse)', file, config: cfg };
+      const student: Champion = { name: 'Student (your moves)', file, config: cfg };
       this.catalog = [...this.catalog.filter((c) => c.name !== student.name), student];
       this.champion = student;
       this.enterMode('champion');
       this.restartChampion();
-      this.say(`Allievo addestrato su ${this.demos.length} mosse. Eccolo all'opera.`);
+      this.say(`Student trained on ${this.demos.length} moves. Here it is at work.`);
     };
     step();
   }
 
   // -------------------------------------------------------------------------
-  // Tastiera
+  // Keyboard
   // -------------------------------------------------------------------------
 
   private enterMode(mode: Mode): void {
@@ -450,6 +462,16 @@ export class TerminalApp {
       this.quit();
       return;
     }
+    if (key.ctrl && key.name === 'l') {
+      this.lastScreen = null; // redraw the whole screen
+      return;
+    }
+    if (str === 'f' && this.mode !== 'manual') {
+      this.showGhosts = !this.showGhosts;
+      this.message = this.showGhosts ? 'ghosts: the dwarves of the other copies of the mine, only in the tunnels' : 'ghosts hidden';
+      this.messageBad = false;
+      return;
+    }
     if (str === '?' || str === 'h') {
       this.help = !this.help;
       return;
@@ -478,13 +500,13 @@ export class TerminalApp {
       }
       if (str === 'o') {
         this.recording = !this.recording;
-        return this.say(this.recording ? 'Registro le tue mosse: gioca!' : `Registrazione ferma: ${this.demos.length} mosse.`);
+        return this.say(this.recording ? 'Recording your moves: play!' : `Recording stopped: ${this.demos.length} moves.`);
       }
       if (str === 'l') return this.trainStudent();
       return;
     }
 
-    // Evoluzione e Campione
+    // Evolve and Champion
     const replay = this.currentReplay();
     const count = replay?.entries.length ?? 0;
     if (key.name === 'space') {
@@ -505,18 +527,18 @@ export class TerminalApp {
       if (str === 'g') return this.requestGenerations(1);
       if (str === 't') {
         this.requestGenerations(50);
-        return this.say('Turbo: 50 generazioni nel worker…');
+        return this.say('Turbo: 50 generations in the worker…');
       }
       if (str === 'x') return this.send({ type: 'stop' });
       if (str === 'r') {
         this.runSeed += 1;
         this.startRun();
-        return this.say(`Nuova run con seed ${this.runSeed}.`);
+        return this.say(`New run with seed ${this.runSeed}.`);
       }
       if (str === 'a') {
         this.algorithm = this.algorithm === 'mlp' ? 'neat' : 'mlp';
         this.startRun();
-        return this.say(`Algoritmo: ${this.algorithm === 'neat' ? 'NEAT' : 'rete a strati'}.`);
+        return this.say(`Algorithm: ${this.algorithm === 'neat' ? 'NEAT' : 'layered network'}.`);
       }
     } else {
       if (str === 'm') {
@@ -528,12 +550,12 @@ export class TerminalApp {
         const next = options[(options.indexOf(this.champion!) + 1) % options.length]!;
         this.champion = next;
         this.restartChampion();
-        return this.say(`Genoma: ${next.name}.`);
+        return this.say(`Genome: ${next.name}.`);
       }
       if (str === 'i') {
         this.arena = !this.arena;
         this.restartChampion();
-        return this.say(this.arena ? 'Tutti nella stessa miniera.' : 'Ognuno nella sua copia della mappa.');
+        return this.say(this.arena ? 'Everyone in the same mine.' : 'Each in its own copy of the map.');
       }
     }
   }
@@ -562,13 +584,13 @@ export class TerminalApp {
         : toGenomeFile(encode(brain.network), brain.network.shape, meta, cfg.scenario, cfg.sensors.MEMORY, cfg.sensors.VIEW);
     const dir = join(ROOT, 'genomes', 'salvati');
     mkdirSync(dir, { recursive: true });
-    const name = `${cfg.scenario}-${brain.kind}-${generation === undefined ? 'campione' : `seed${this.runSeed}-gen${generation}`}-${entry.label.replace(/[^a-z0-9]+/gi, '-')}.json`;
+    const name = `${cfg.scenario}-${brain.kind}-${generation === undefined ? 'champion' : `seed${this.runSeed}-gen${generation}`}-${entry.label.replace(/[^a-z0-9]+/gi, '-')}.json`;
     writeFileSync(join(dir, name), `${JSON.stringify(data)}\n`);
-    this.say(`Salvato in genomes/salvati/${name}`);
+    this.say(`Saved to genomes/salvati/${name}`);
   }
 
   // -------------------------------------------------------------------------
-  // Ciclo e disegno
+  // Loop and drawing
   // -------------------------------------------------------------------------
 
   private frame(): void {
@@ -588,9 +610,18 @@ export class TerminalApp {
         else this.playing = false;
       }
     }
-    const width = process.stdout.columns ?? 120;
+    // the last column stays free (nodeDwarves leaves the last row free):
+    // writing in the bottom-right corner wraps the cursor and scrolls the whole
+    // screen by one row, which shows up as a flicker
+    const width = Math.max(1, (process.stdout.columns ?? 120) - 1);
     const height = process.stdout.rows ?? 40;
-    process.stdout.write(this.draw(width, height).render());
+    const screen = this.draw(width, height);
+    this.framesSinceRepaint += 1;
+    const repaint = this.framesSinceRepaint >= 60; // ~3 s
+    if (repaint) this.framesSinceRepaint = 0;
+    const out = screen.renderDiff(this.lastScreen, repaint);
+    if (out) process.stdout.write(out);
+    this.lastScreen = screen;
   }
 
   private draw(width: number, height: number): Screen {
@@ -601,15 +632,15 @@ export class TerminalApp {
     const layout = chooseLayout(width, height, mapW, mapH);
     if (!layout) {
       screen.text(1, 1, 'Deep Delve', { fg: C.title, bold: true });
-      screen.text(1, 3, `Il terminale è ${width}×${height}: servono almeno ${mapW + 2 + MIN_PANEL}×${mapH} caratteri.`, { fg: C.warn });
-      screen.text(1, 4, 'Allarga la finestra o riduci il carattere (q per uscire).', { fg: C.muted });
+      screen.text(1, 3, `The terminal is ${width}×${height}: at least ${mapW + 2 + MIN_PANEL}×${mapH} characters are needed.`, { fg: C.warn });
+      screen.text(1, 4, 'Widen the window or shrink the font (q to quit).', { fg: C.muted });
       return screen;
     }
     const { cellWidth, framed, panelW } = layout;
 
     let area = { x: 0, y: 0, w: width, h: height };
     if (framed) {
-      const title = `Deep Delve · ${SCENARIOS[this.scenario].name} · ${['1 Evoluzione', '2 Campione', '3 Gioca'][['evolve', 'champion', 'manual'].indexOf(this.mode)]}`;
+      const title = `Deep Delve · ${SCENARIOS[this.scenario].name} · ${['1 Evolve', '2 Champion', '3 Play'][['evolve', 'champion', 'manual'].indexOf(this.mode)]}`;
       area = screen.frame(0, 0, mapW * cellWidth + 2 + panelW + 8, mapH + 4, title, C.frame, C.title);
     }
     const mapLeft = area.x;
@@ -617,14 +648,14 @@ export class TerminalApp {
     for (let y = area.y; y < area.y + area.h; y += 1) screen.text(panelX - 2, y, '│', { fg: C.frame });
 
     this.drawMineArea(screen, mapLeft, area.y, cellWidth);
-    // sotto la mappa, se c'è posto: i tasti, su due righe se serve
+    // below the map, if there is room: the keys, on two lines if needed
     const keys = this.keysLines(mapW * cellWidth);
     keys.forEach((k, i) => {
       if (area.y + mapH + i < area.y + area.h) screen.text(mapLeft, area.y + mapH + i, k, { fg: C.muted });
     });
 
     this.drawPanel(screen, panelX, area.y, panelW, area.h - 2, !framed);
-    // in fondo al pannello: l'ultimo messaggio, su due righe
+    // at the bottom of the panel: the last message, on two lines
     if (this.message) {
       const words = this.message.split(' ');
       const lines: string[] = [''];
@@ -649,19 +680,24 @@ export class TerminalApp {
     const replay = this.currentReplay();
     const entry = this.selectedEntry();
     if (!replay || !entry) {
-      screen.text(left + 2, top + 2, 'In attesa della prima generazione…', { fg: C.muted });
+      screen.text(left + 2, top + 2, 'Waiting for the first generation…', { fg: C.muted });
       return;
     }
-    const dwarves: MineDwarf[] = replay.entries.map((e, i) => {
+    const dwarves: MineDwarf[] = replay.entries.flatMap((e, i) => {
+      // a dwarf from another copy of the mine has dug *its own* copy:
+      // here it would walk inside the rock, so it is shown only on request
+      if (e.match !== entry.match && !this.showGhosts) return [];
       const d = entryDwarf(e);
-      return {
-        x: d.x,
-        y: d.y,
-        alive: d.alive,
-        selected: e === entry,
-        ghost: e.match !== entry.match,
-        color: replay.shared ? DWARF_COLORS[i % DWARF_COLORS.length]! : DWARF_COLORS[e === entry ? 0 : 1]!,
-      };
+      return [
+        {
+          x: d.x,
+          y: d.y,
+          alive: d.alive,
+          selected: e === entry,
+          ghost: e.match !== entry.match,
+          color: replay.shared ? DWARF_COLORS[i % DWARF_COLORS.length]! : DWARF_COLORS[e === entry ? 0 : 1]!,
+        },
+      ];
     });
     const selected = entryDwarf(entry);
     drawMine(screen, left, top, entry.match.world.grid, dwarves, this.overlayFor(entry.match.world, selected, entry.match.sensors[entry.slot]!.GOLD_SENSE_RADIUS), cellWidth);
@@ -678,13 +714,13 @@ export class TerminalApp {
   }
 
   private keysLines(width: number): string[] {
-    const common = ['1/2/3 modalità', 'p scenario', '+/- velocità', '? aiuto', 'q esci'];
+    const common = ['1/2/3 mode', 'p scenario', '+/- speed', '? help', 'q quit'];
     const specific =
       this.mode === 'manual'
-        ? ['frecce/WASD muovi e scava', 'spazio fermo', 'r ricomincia', 'm mappa', 'o registra', 'l allievo']
+        ? ['arrows/WASD move and dig', 'space stay', 'r restart', 'm map', 'o record', 'l student']
         : this.mode === 'evolve'
-          ? ['spazio pausa', '. passo', '↑↓ nano', 'g +1 gen', 't turbo', 'x stop', 'a algoritmo', 'r nuova run', 'w salva']
-          : ['spazio pausa', '. passo', '↑↓ nano', 'c genoma', 'i stessa miniera', 'm mappa', 'w salva'];
+          ? ['space pause', '. step', '↑↓ dwarf', 'g +1 gen', 't turbo', 'x stop', 'a algorithm', 'r new run', 'w save', 'f ghosts']
+          : ['space pause', '. step', '↑↓ dwarf', 'c genome', 'i same mine', 'm map', 'w save'];
     const lines: string[] = [''];
     for (const item of [...specific, ...common]) {
       const next = lines.at(-1) ? `${lines.at(-1)} · ${item}` : item;
@@ -694,7 +730,7 @@ export class TerminalApp {
     return lines.slice(0, 2);
   }
 
-  // --- pannello di destra ---
+  // --- right panel ---
 
   private drawPanel(screen: Screen, x: number, y: number, w: number, h: number, compact: boolean): void {
     let row = y;
@@ -703,35 +739,35 @@ export class TerminalApp {
       row += 1;
     };
     if (compact) {
-      // senza cornice manca il titolo: lo mettiamo qui
-      line(`${SCENARIOS[this.scenario].name} · ${['1 Evoluzione', '2 Campione', '3 Gioca'][['evolve', 'champion', 'manual'].indexOf(this.mode)]} · ? aiuto`, C.title, true);
+      // without the frame there is no title: we put it here
+      line(`${SCENARIOS[this.scenario].name} · ${['1 Evolve', '2 Champion', '3 Play'][['evolve', 'champion', 'manual'].indexOf(this.mode)]} · ? help`, C.title, true);
     }
     const rule = (label: string): void => {
       screen.text(x, row, `── ${label} ${'─'.repeat(Math.max(0, w - label.length - 4))}`.slice(0, w), { fg: C.frame });
       row += 1;
     };
 
-    // intestazione della modalità
-    const speed = `${SPEEDS[this.speedIndex]} tick/s${this.playing ? '' : ' · pausa'}`;
+    // mode header
+    const speed = `${SPEEDS[this.speedIndex]} tick/s${this.playing ? '' : ' · paused'}`;
     if (this.mode === 'evolve') {
-      const algo = this.algorithm === 'neat' ? 'NEAT' : 'rete a strati';
-      const busy = this.turboLeft > 0 ? ` · turbo ${this.turboLeft}` : this.workerBusy ? ' · calcolo…' : '';
+      const algo = this.algorithm === 'neat' ? 'NEAT' : 'layered network';
+      const busy = this.turboLeft > 0 ? ` · turbo ${this.turboLeft}` : this.workerBusy ? ' · computing…' : '';
       line(`${algo} · seed ${this.runSeed} · gen ${this.lastStats?.generation ?? '-'}${busy}`, C.title, true);
     } else if (this.mode === 'champion') {
       line(`${this.champion?.name ?? ''}${this.arena ? ' · arena' : ''}`, C.title, true);
     } else {
-      line(`Gioca · mappa ${this.mapSeed}${this.recording ? ' · ● REC' : ''} · ${this.demos.length} mosse`, this.recording ? C.bad : C.title, true);
+      line(`Play · map ${this.mapSeed}${this.recording ? ' · ● REC' : ''} · ${this.demos.length} moves`, this.recording ? C.bad : C.title, true);
     }
-    line(this.mode === 'manual' ? `allievo: o registra, l addestra` : `${speed} · mappa ${this.currentReplay()?.map.seed ?? '-'}`, C.muted);
+    line(this.mode === 'manual' ? `student: o records, l trains` : `${speed} · map ${this.currentReplay()?.map.seed ?? '-'}`, C.muted);
 
-    // nano selezionato
+    // selected dwarf
     const { dwarf, label, tick, cfg, decision, brain } = this.selectedInfo();
-    rule(label || 'nano');
+    rule(label || 'dwarf');
     if (dwarf) {
       const energyBar = bar(dwarf.energy / cfg.world.START_ENERGY, 16);
-      line(`energia ${energyBar} ${dwarf.alive ? dwarf.energy.toFixed(0).padStart(3) : DEATH_TEXT[dwarf.deathCause ?? 'energia']}`, dwarf.alive ? C.good : C.bad);
+      line(`energy ${energyBar} ${dwarf.alive ? dwarf.energy.toFixed(0).padStart(3) : DEATH_TEXT[dwarf.deathCause ?? 'energy']}`, dwarf.alive ? C.good : C.bad);
       const fit = computeFitness(episodeStats(dwarf), cfg.fitness);
-      line(`♦ ${dwarf.gold}  esplorate ${dwarf.uniqueVisited}  φ ${dwarf.mushroomsEaten}  fit ${fit.toFixed(1)}`, C.text);
+      line(`♦ ${dwarf.gold}  explored ${dwarf.uniqueVisited}  φ ${dwarf.mushroomsEaten}  fit ${fit.toFixed(1)}`, C.text);
       const outcome = dwarf.lastOutcome ? OUTCOME_TEXT[dwarf.lastOutcome] : '';
       line(`tick ${tick}/${cfg.world.MAX_TICKS}${dwarf.lastAction ? ` · ${dwarf.lastAction} → ${outcome}` : ''}`, C.muted);
     } else {
@@ -739,8 +775,8 @@ export class TerminalApp {
       row += 2;
     }
 
-    // cervello
-    rule(brain ? `cervello · ${brain.kind === 'neat' ? 'NEAT' : 'rete a strati'}` : 'cervello');
+    // brain
+    rule(brain ? `brain · ${brain.kind === 'neat' ? 'NEAT' : 'layered network'}` : 'brain');
     if (brain && decision) {
       const max = Math.max(1e-9, ...Array.from(decision.outputs, Math.abs));
       ACTIONS.forEach((action, i) => {
@@ -752,18 +788,18 @@ export class TerminalApp {
         screen.text(x + 30, row, v.toFixed(2).padStart(6), { fg: chosen ? C.text : C.muted });
         row += 1;
       });
-      // strato nascosto (rete a strati) o dimensioni del grafo (NEAT)
+      // hidden layer (layered network) or graph size (NEAT)
       if (decision.trace.kind === 'mlp') {
         const hidden = decision.trace.forward.activations[1]!;
-        screen.text(x, row, 'nascosto ', { fg: C.muted });
+        screen.text(x, row, 'hidden   ', { fg: C.muted });
         Array.from(hidden).forEach((v, i) => screen.text(x + 9 + i * 2, row, '██', { fg: signedRgb(v, 1) }));
         row += 1;
       } else {
         const hiddenCount = decision.trace.nodes.filter((n) => n.kind === 'hidden').length;
-        line(`grafo: ${hiddenCount} neuroni nascosti, ${decision.trace.edges.length} connessioni`, C.muted);
+        line(`graph: ${hiddenCount} hidden neurons, ${decision.trace.edges.length} connections`, C.muted);
       }
-      // perché: gli input che hanno spinto di più l'azione scelta
-      line(`perché ${decision.action}:`, C.text);
+      // why: the inputs that pushed the chosen action the most
+      line(`why ${decision.action}:`, C.text);
       const reasons = explain(decision.trace, decision.actionIndex).slice(0, 4);
       const rmax = Math.max(1e-9, ...reasons.map((r) => Math.abs(r.value)));
       for (const r of reasons) {
@@ -775,21 +811,21 @@ export class TerminalApp {
       }
       row += 4 - reasons.length;
     } else {
-      line(brain ? 'in attesa del primo tick' : '—', C.muted);
+      line(brain ? 'waiting for the first tick' : '—', C.muted);
       row += 10;
     }
 
-    // elenco dei nani: due colonne se c'è posto, e solo le righe che entrano
+    // list of dwarves: two columns if there is room, and only the rows that fit
     const replay = this.currentReplay();
     if (this.mode !== 'manual' && replay) {
-      rule(replay.shared ? 'nella stessa miniera' : 'nani');
+      rule(replay.shared ? 'in the same mine' : 'dwarves');
       const columns = w >= 42 ? 2 : 1;
       const colW = Math.floor(w / columns);
-      const reserved = this.mode === 'evolve' ? 5 : 0; // il grafico della fitness
+      const reserved = this.mode === 'evolve' ? 5 : 0; // the fitness chart
       const maxRows = Math.max(1, y + h - row - reserved);
       const rows = Math.min(maxRows, Math.ceil(replay.entries.length / columns));
       const perPage = rows * columns;
-      const first = Math.floor(this.selectedIndex() / perPage) * perPage; // la "pagina" con il selezionato
+      const first = Math.floor(this.selectedIndex() / perPage) * perPage; // the "page" holding the selected one
       replay.entries.slice(first, first + perPage).forEach((e, k) => {
         const i = first + k;
         const d = entryDwarf(e);
@@ -802,15 +838,15 @@ export class TerminalApp {
       row += rows;
     }
 
-    // fitness per generazione
+    // fitness per generation
     if (this.mode === 'evolve' && row < y + h - 1) {
       rule('fitness');
       const s = this.lastStats;
       if (s) {
-        line(`max ${s.max.toFixed(1)}  media ${s.mean.toFixed(1)}  oro ${s.bestGold.toFixed(1)}`, C.text);
+        line(`max ${s.max.toFixed(1)}  mean ${s.mean.toFixed(1)}  gold ${s.bestGold.toFixed(1)}`, C.text);
         if ('species' in s) {
           const n = s as NeatGenerationStats;
-          line(`specie ${n.species} · nascosti ${n.bestHidden} · conn. ${n.bestConnections}`, C.muted);
+          line(`species ${n.species} · hidden ${n.bestHidden} · conn. ${n.bestConnections}`, C.muted);
         }
         const points = this.history.slice(-(w - 5));
         const all = points.flatMap((p) => [p.max, p.mean]);
@@ -822,12 +858,12 @@ export class TerminalApp {
           row += 1;
         }
         if (row < y + h) {
-          screen.text(x, row, 'med ', { fg: C.muted });
+          screen.text(x, row, 'avg ', { fg: C.muted });
           screen.text(x + 4, row, sparkline(points.map((p) => p.mean), lo, hi), { fg: C.accent });
           row += 1;
         }
       } else {
-        line('in attesa della prima generazione…', C.muted);
+        line('waiting for the first generation…', C.muted);
       }
     }
   }
@@ -837,7 +873,7 @@ export class TerminalApp {
       const world = this.manualWorld;
       return {
         dwarf: world?.dwarves[0] ?? null,
-        label: `tu · ${genomeName(DEFAULT_CHAMPIONS[this.scenario])} al tuo posto`,
+        label: `you · ${genomeName(DEFAULT_CHAMPIONS[this.scenario])} in your place`,
         tick: world?.tick ?? 0,
         cfg: this.config(),
         decision: this.shadowDecision,
@@ -859,41 +895,42 @@ export class TerminalApp {
 
   private drawHelp(screen: Screen, x: number, y: number): void {
     const lines = [
-      'Deep Delve nel terminale',
+      'The Deep Delve lab in the terminal',
       '',
-      '1 Evoluzione  la popolazione evolve; si rigiocano i 10 migliori',
-      '2 Campione    un genoma salvato, da solo o in arena',
-      '3 Gioca       guidi tu; il campione suggerisce la sua mossa',
+      '1 Evolve      the population evolves; the top 10 are replayed',
+      '2 Champion    a saved genome, alone or in the arena',
+      '3 Play        you drive; the champion suggests its move',
       '',
-      'p             scenario classico / profondo',
-      '+ / -         velocità della replica',
-      'spazio  .     pausa, un tick alla volta',
-      '↑ ↓ tab       scegli il nano da osservare',
-      'g t x         +1 generazione, turbo (50), stop',
-      'a r           algoritmo (rete a strati/NEAT), nuova run',
-      'c i m         altro genoma, stessa miniera, nuova mappa',
-      'w             salva il genoma del nano in genomes/salvati/',
-      'o l           registra le tue mosse, addestra l\'allievo',
+      'p             Classic / Deep scenario',
+      '+ / -         replay speed',
+      'space  .      pause, one tick at a time',
+      '↑ ↓ tab       pick the dwarf to watch',
+      'g t x         +1 generation, turbo (50), stop',
+      'a r           algorithm (layered network/NEAT), new run',
+      'c i m         next genome, same mine, new map',
+      'w             save the dwarf\'s genome to genomes/salvati/',
+      'f             show/hide the dwarves of the other copies (ghosts)',
+      'o l           record your moves, train the student',
       '',
-      '☻ nano  · galleria  ░ terra  ▓ roccia  █ bedrock',
-      '♦ oro  φ fungo  ≈ acqua  ▒ roccia instabile  x morto',
+      '☻ dwarf  ., dirt  # rock  % unstable rock  ▒ bedrock',
+      '♦ gold  φ mushroom  ≈ water  x dead  · trail  (blank) tunnel',
       '',
-      '? chiude questo aiuto',
+      '? closes this help',
     ];
     const w = Math.max(...lines.map((l) => l.length)) + 4;
-    const area = screen.frame(x, y, w + 6, lines.length + 2, 'aiuto', C.frame, C.title);
+    const area = screen.frame(x, y, w + 6, lines.length + 2, 'help', C.frame, C.title);
     for (let i = 0; i < area.h; i += 1) screen.text(area.x - 1, area.y + i, ' '.repeat(w), { fg: C.text, bg: [24, 20, 18] });
     lines.forEach((l, i) => screen.text(area.x, area.y + i, l, { fg: i === 0 ? C.title : C.text, bg: [24, 20, 18], bold: i === 0 }));
   }
 }
 
-function bar(fraction: number, width: number): string {
+export function bar(fraction: number, width: number): string {
   const filled = Math.round(Math.max(0, Math.min(1, fraction)) * width);
   return '█'.repeat(filled) + '░'.repeat(width - filled);
 }
 
-/** Barra con il centro allo zero: verso destra se positivo, verso sinistra se negativo. */
-function signedBar(screen: Screen, x: number, y: number, value: number, max: number, width: number, fromLeft = false): void {
+/** Bar centered on zero: to the right if positive, to the left if negative. */
+export function signedBar(screen: Screen, x: number, y: number, value: number, max: number, width: number, fromLeft = false): void {
   const color = signedRgb(value, max);
   if (fromLeft) {
     const n = Math.max(1, Math.round((Math.abs(value) / max) * width));
@@ -920,9 +957,9 @@ const MIN_PANEL = 36;
 const MAX_PANEL = 44;
 
 /**
- * Sceglie come disegnare in base alle dimensioni del terminale: con la
- * cornice di nodeDwarves se ci sono abbastanza righe, celle della mappa
- * larghe 2 caratteri se c'è abbastanza spazio, pannello largo quanto resta.
+ * Picks how to draw based on the terminal size: with the nodeDwarves frame if
+ * there are enough rows, map cells 2 characters wide if there is enough room,
+ * and a panel as wide as what is left.
  */
 export function chooseLayout(width: number, height: number, mapW: number, mapH: number): { cellWidth: 1 | 2; framed: boolean; panelW: number } | null {
   if (height < mapH) return null;

@@ -7,12 +7,12 @@ import { applyAction, createWorld, inCollapseZone, isOver, stepWorld } from '../
 import { mapFromAscii } from './helpers.ts';
 
 describe('mapgen', () => {
-  it('stesso seed → stessa mappa, seed diverso → mappa diversa', () => {
+  it('same seed → same map, different seed → different map', () => {
     expect(generateMap(7).grid.cells).toEqual(generateMap(7).grid.cells);
     expect(generateMap(7).grid.cells).not.toEqual(generateMap(8).grid.cells);
   });
 
-  it('ha le dimensioni configurate e il bordo di bedrock', () => {
+  it('has the configured size and the bedrock border', () => {
     const { grid } = generateMap(1);
     expect(grid.width).toBe(WORLD.WIDTH);
     expect(grid.height).toBe(WORLD.HEIGHT);
@@ -24,11 +24,11 @@ describe('mapgen', () => {
       expect(getTile(grid, 0, y)).toBe(Tile.BEDROCK);
       expect(getTile(grid, grid.width - 1, y)).toBe(Tile.BEDROCK);
     }
-    // nessun bedrock all'interno
+    // no bedrock inside
     expect(countTiles(grid, Tile.BEDROCK)).toBe(2 * grid.width + 2 * (grid.height - 2));
   });
 
-  it('la partenza è al centro, in una caverna vuota 3×3', () => {
+  it('the start is in the center, in an empty 3×3 cave', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const { grid, start } = generateMap(seed);
       expect(start).toEqual({ x: 20, y: 15 });
@@ -40,7 +40,7 @@ describe('mapgen', () => {
     }
   });
 
-  it('garantisce il minimo di oro e funghi', () => {
+  it('guarantees the minimum gold and mushrooms', () => {
     for (let seed = 0; seed < 20; seed += 1) {
       const { grid } = generateMap(seed);
       expect(countTiles(grid, Tile.GOLD)).toBeGreaterThanOrEqual(MAP.MIN_GOLD);
@@ -48,7 +48,7 @@ describe('mapgen', () => {
     }
   });
 
-  it('rispetta circa le proporzioni vuoto/terra/roccia', () => {
+  it('roughly respects the empty/dirt/rock proportions', () => {
     const { grid } = generateMap(42);
     const interior = (grid.width - 2) * (grid.height - 2);
     const empty = countTiles(grid, Tile.EMPTY) + countTiles(grid, Tile.MUSHROOM);
@@ -57,10 +57,10 @@ describe('mapgen', () => {
   });
 });
 
-describe('regole del tick', () => {
+describe('tick rules', () => {
   const config: WorldConfig = { ...WORLD, START_ENERGY: 10, TICK_COST: 1, MUSHROOM_ENERGY: 5 };
 
-  it('movimento in una cella vuota: costa solo TICK_COST', () => {
+  it('moving into an empty cell: costs only TICK_COST', () => {
     const world = createWorld(mapFromAscii(['#####', '#.@.#', '#####']), 1, config);
     const dwarf = world.dwarves[0]!;
     expect(applyAction(world, dwarf, 'RIGHT')).toBe('move');
@@ -69,19 +69,19 @@ describe('regole del tick', () => {
     expect(dwarf.uniqueVisited).toBe(2);
   });
 
-  it('scavare: il nano resta fermo, la cella diventa vuota e costa il DIG_COST', () => {
+  it('digging: the dwarf stays in place, the cell becomes empty and it costs DIG_COST', () => {
     const world = createWorld(mapFromAscii(['#####', '#@dr#', '#####']), 1, config);
     const dwarf = world.dwarves[0]!;
     expect(applyAction(world, dwarf, 'RIGHT')).toBe('dig');
     expect([dwarf.x, dwarf.y]).toEqual([1, 1]);
     expect(getTile(world.grid, 2, 1)).toBe(Tile.EMPTY);
     expect(dwarf.energy).toBe(10 - 1 - config.DIG_COST.DIRT);
-    expect(dwarf.idleTicks).toBe(0); // scavare non è stare fermi
+    expect(dwarf.idleTicks).toBe(0); // digging is not standing still
     expect(applyAction(world, dwarf, 'RIGHT')).toBe('move');
     expect(dwarf.x).toBe(2);
   });
 
-  it('scavare l\'oro: +1 oro', () => {
+  it('digging gold: +1 gold', () => {
     const world = createWorld(mapFromAscii(['####', '#@g#', '####']), 1, { ...config, START_ENERGY: 100 });
     const dwarf = world.dwarves[0]!;
     expect(applyAction(world, dwarf, 'RIGHT')).toBe('dig-gold');
@@ -90,7 +90,7 @@ describe('regole del tick', () => {
     expect(getTile(world.grid, 2, 1)).toBe(Tile.EMPTY);
   });
 
-  it('fungo: il nano ci entra, guadagna energia e il fungo sparisce', () => {
+  it('mushroom: the dwarf steps in, gains energy and the mushroom disappears', () => {
     const world = createWorld(mapFromAscii(['####', '#@m#', '####']), 1, config);
     const dwarf = world.dwarves[0]!;
     expect(applyAction(world, dwarf, 'RIGHT')).toBe('eat');
@@ -99,7 +99,7 @@ describe('regole del tick', () => {
     expect(getTile(world.grid, 2, 1)).toBe(Tile.EMPTY);
   });
 
-  it('bedrock e IDLE: nessun effetto, contano come tick fermi', () => {
+  it('bedrock and IDLE: no effect, they count as idle ticks', () => {
     const world = createWorld(mapFromAscii(['###', '#@#', '###']), 1, config);
     const dwarf = world.dwarves[0]!;
     expect(applyAction(world, dwarf, 'UP')).toBe('bump');
@@ -109,20 +109,20 @@ describe('regole del tick', () => {
     expect(dwarf.energy).toBe(8);
   });
 
-  it('energia ≤ 0: il nano muore e non agisce più', () => {
+  it('energy ≤ 0: the dwarf dies and no longer acts', () => {
     const world = createWorld(mapFromAscii(['#####', '#@rr#', '#####']), 1, config);
     const dwarf = world.dwarves[0]!;
     applyAction(world, dwarf, 'RIGHT'); // 10 - 1 - 6 = 3
     expect(dwarf.alive).toBe(true);
-    applyAction(world, dwarf, 'RIGHT'); // muove: 2
-    applyAction(world, dwarf, 'RIGHT'); // scava roccia: 2 - 7 < 0
+    applyAction(world, dwarf, 'RIGHT'); // moves: 2
+    applyAction(world, dwarf, 'RIGHT'); // digs rock: 2 - 7 < 0
     expect(dwarf.alive).toBe(false);
     expect(dwarf.energy).toBe(0);
     expect(applyAction(world, dwarf, 'LEFT')).toBe('dead');
     expect(dwarf.x).toBe(2);
   });
 
-  it('la valutazione termina a MAX_TICKS o quando muoiono tutti', () => {
+  it('the evaluation ends at MAX_TICKS or when everyone dies', () => {
     const world = createWorld(mapFromAscii(['###', '#@#', '###']), 1, { ...config, START_ENERGY: 1000, MAX_TICKS: 3 });
     stepWorld(world, ['IDLE']);
     stepWorld(world, ['IDLE']);
@@ -135,7 +135,7 @@ describe('regole del tick', () => {
     expect(isOver(short)).toBe(true);
   });
 
-  it('createWorld copia la griglia: la mappa generata resta intatta', () => {
+  it('createWorld copies the grid: the generated map stays untouched', () => {
     const map = mapFromAscii(['####', '#@d#', '####']);
     const world = createWorld(map, 1, config);
     applyAction(world, world.dwarves[0]!, 'RIGHT');
@@ -143,10 +143,10 @@ describe('regole del tick', () => {
   });
 });
 
-describe('mappe dello scenario profondo', () => {
+describe('Deep scenario maps', () => {
   const deep = (seed: number) => generateMap(seed, DEEP_CONFIG.world, DEEP_CONFIG.map);
 
-  it('lo scenario classico non ha acqua né roccia instabile', () => {
+  it('the Classic scenario has no water and no unstable rock', () => {
     for (let seed = 0; seed < 10; seed += 1) {
       const { grid } = generateMap(seed);
       expect(countTiles(grid, Tile.WATER)).toBe(0);
@@ -154,7 +154,7 @@ describe('mappe dello scenario profondo', () => {
     }
   });
 
-  it('il profondo ha pozze d\'acqua e roccia instabile, ma la caverna di partenza resta vuota', () => {
+  it('Deep has water pools and unstable rock, but the starting cave stays empty', () => {
     for (let seed = 0; seed < 10; seed += 1) {
       const { grid, start } = deep(seed);
       const interior = (grid.width - 2) * (grid.height - 2);
@@ -164,7 +164,7 @@ describe('mappe dello scenario profondo', () => {
     }
   });
 
-  it('una parte della roccia instabile sta accanto all\'oro', () => {
+  it('part of the unstable rock sits next to the gold', () => {
     const { grid } = deep(3);
     let nearGold = 0;
     for (let y = 0; y < grid.height; y += 1) {
@@ -177,10 +177,10 @@ describe('mappe dello scenario profondo', () => {
   });
 });
 
-describe('regole della fase 4', () => {
-  const config: WorldConfig = { ...WORLD, START_ENERGY: 100, TICK_COST: 1, WATER_COST: 2, DROWN_TICKS: 2, COLLAPSE_DELAY: 2, COLLAPSE_RADIUS: 1 };
+describe('phase 4 rules', () => {
+  const config: WorldConfig = { ...WORLD, START_ENERGY: 100, TICK_COST: 1, WATER_COST: 2, DROWN_TICKS: 2, COLLAPSE_DELAY: 2, COLLAPSE_RADIUS: 1, GAS_COST: 3 };
 
-  it('acqua: si attraversa pagando di più', () => {
+  it('water: can be crossed at a higher cost', () => {
     const world = createWorld(mapFromAscii(['#####', '#@~.#', '#####']), 1, config);
     const dwarf = world.dwarves[0]!;
     expect(applyAction(world, dwarf, 'RIGHT')).toBe('swim');
@@ -191,7 +191,7 @@ describe('regole della fase 4', () => {
     expect(dwarf.alive).toBe(true);
   });
 
-  it('acqua: oltre DROWN_TICKS tick consecutivi si annega', () => {
+  it('water: beyond DROWN_TICKS consecutive ticks the dwarf drowns', () => {
     const world = createWorld(mapFromAscii(['######', '#@~~~#', '######']), 1, config);
     const dwarf = world.dwarves[0]!;
     applyAction(world, dwarf, 'RIGHT');
@@ -199,26 +199,26 @@ describe('regole della fase 4', () => {
     expect(dwarf.alive).toBe(true);
     applyAction(world, dwarf, 'RIGHT');
     expect(dwarf.alive).toBe(false);
-    expect(dwarf.deathCause).toBe('annegato');
+    expect(dwarf.deathCause).toBe('drowned');
   });
 
-  it('roccia instabile: dopo COLLAPSE_DELAY tick crolla, uccide chi resta e lascia detriti', () => {
+  it('unstable rock: after COLLAPSE_DELAY ticks it collapses, kills whoever stays and leaves rubble', () => {
     const world = createWorld(mapFromAscii(['#######', '#..@u.#', '#######']), 1, config);
     const dwarf = world.dwarves[0]!;
-    stepWorld(world, ['RIGHT']); // scava l'instabile al tick 0, crollo alla fine del tick 2
+    stepWorld(world, ['RIGHT']); // digs the unstable rock at tick 0, collapse at the end of tick 2
     expect(getTile(world.grid, 4, 1)).toBe(Tile.EMPTY);
     expect(inCollapseZone(world, dwarf)).toBe(true);
     stepWorld(world, ['IDLE']);
     expect(dwarf.alive).toBe(true);
     stepWorld(world, ['IDLE']);
     expect(dwarf.alive).toBe(false);
-    expect(dwarf.deathCause).toBe('crollo');
+    expect(dwarf.deathCause).toBe('collapse');
     expect(getTile(world.grid, 4, 1)).toBe(Tile.DIRT);
     expect(getTile(world.grid, 3, 1)).toBe(Tile.DIRT);
     expect(world.collapses).toHaveLength(1);
   });
 
-  it('roccia instabile: chi si allontana in tempo si salva', () => {
+  it('unstable rock: whoever gets away in time survives', () => {
     const world = createWorld(mapFromAscii(['#######', '#..@u.#', '#######']), 1, config);
     const dwarf = world.dwarves[0]!;
     stepWorld(world, ['RIGHT']);
@@ -227,20 +227,20 @@ describe('regole della fase 4', () => {
     stepWorld(world, ['LEFT']);
     expect(dwarf.alive).toBe(true);
     expect(world.pendingCollapses).toHaveLength(0);
-    expect(getTile(world.grid, 3, 1)).toBe(Tile.DIRT); // il crollo ha riempito la cella da cui è partito
-    expect(getTile(world.grid, 2, 1)).toBe(Tile.EMPTY); // fuori dal raggio
+    expect(getTile(world.grid, 3, 1)).toBe(Tile.DIRT); // the collapse filled the cell it started from
+    expect(getTile(world.grid, 2, 1)).toBe(Tile.EMPTY); // outside the radius
   });
 
-  it('più nani: l\'oro scavato da uno non c\'è più per l\'altro, e l\'ordine ruota', () => {
+  it('several dwarves: gold dug by one is gone for the other, and the order rotates', () => {
     const map = mapFromAscii(['#####', '#.@g#', '#####']);
     const world = createWorld(map, 2, config);
-    stepWorld(world, ['RIGHT', 'RIGHT']); // tick 0: agisce prima il nano 0
+    stepWorld(world, ['RIGHT', 'RIGHT']); // tick 0: dwarf 0 acts first
     expect(world.dwarves[0]!.gold).toBe(1);
     expect(world.dwarves[1]!.gold).toBe(0);
-    expect(world.dwarves[1]!.x).toBe(3); // la cella era già vuota: si sposta
+    expect(world.dwarves[1]!.x).toBe(3); // the cell was already empty: it moves
 
     const second = createWorld(map, 2, config);
-    second.tick = 1; // al tick 1 agisce prima il nano 1
+    second.tick = 1; // at tick 1 dwarf 1 acts first
     stepWorld(second, ['RIGHT', 'RIGHT']);
     expect(second.dwarves[1]!.gold).toBe(1);
     expect(second.dwarves[0]!.gold).toBe(0);

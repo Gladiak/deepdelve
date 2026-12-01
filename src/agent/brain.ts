@@ -1,11 +1,11 @@
 /**
- * Il cervello del nano: dalla percezione all'azione.
+ * The dwarf's brain: from perception to action.
  *
- *   sensori (+ memoria) → rete → 5 valori, uno per azione → vince il più alto (argmax)
+ *   sensors (+ memory) → network → 5 values, one per action → the highest wins (argmax)
  *
- * `Brain` è l'interfaccia comune a tutti i tipi di cervello (la rete a strati
- * fissi di questo file e, in fase 5, le reti NEAT). Un cervello può avere uno
- * stato interno (la memoria), quindi ogni partita ne usa uno suo.
+ * `Brain` is the interface shared by every kind of brain (this file's
+ * fixed-layer network and, in phase 5, the NEAT networks). A brain can have
+ * internal state (the memory), so every game uses its own.
  */
 
 import { ACTIONS, type Action, type MemoryMode, type SimConfig } from '../config.ts';
@@ -13,12 +13,12 @@ import { argmax } from '../nn/math.ts';
 import { decode, forward, type ForwardResult, type Network, type NetworkShape } from '../nn/network.ts';
 import { sensorLayout } from './sensors.ts';
 
-/** Cosa serve al pannello "cervello visibile" per disegnare una decisione. */
+/** What the "visible brain" panel needs to draw a decision. */
 export type BrainTrace =
   | { readonly kind: 'mlp'; readonly network: Network; readonly forward: ForwardResult }
   | {
       readonly kind: 'graph';
-      /** Nodi in ordine di calcolo, con lo strato (profondità) per il disegno. */
+      /** Nodes in evaluation order, with the layer (depth) for drawing. */
       readonly nodes: ReadonlyArray<{ readonly id: number; readonly layer: number; readonly value: number; readonly kind: 'input' | 'bias' | 'hidden' | 'output' }>;
       readonly edges: ReadonlyArray<{ readonly from: number; readonly to: number; readonly weight: number }>;
     };
@@ -27,22 +27,22 @@ export interface Decision {
   readonly action: Action;
   readonly actionIndex: number;
   readonly outputs: Float64Array;
-  /** Input completo della rete (sensori + memoria). */
+  /** The network's full input (sensors + memory). */
   readonly input: Float64Array;
   readonly trace: BrainTrace;
 }
 
 export interface Brain {
   readonly kind: 'mlp' | 'neat';
-  /** Etichette dell'input completo (sensori + memoria), nell'ordine della rete. */
+  /** Labels of the full input (sensors + memory), in the network's order. */
   readonly inputLabels: readonly string[];
   think(sensors: Float64Array): Decision;
-  /** Cancella la memoria (inizio di una nuova partita). */
+  /** Clears the memory (start of a new game). */
   reset(): void;
 }
 
 // ---------------------------------------------------------------------------
-// Memoria
+// Memory
 // ---------------------------------------------------------------------------
 
 export function memorySize(mode: MemoryMode, hidden: number): number {
@@ -59,7 +59,7 @@ export function memorySize(mode: MemoryMode, hidden: number): number {
 export function memoryLabels(mode: MemoryMode, hidden: number): string[] {
   switch (mode) {
     case 'action':
-      return ACTIONS.map((a) => `prima:${a}`);
+      return ACTIONS.map((a) => `prev:${a}`);
     case 'hidden':
       return Array.from({ length: hidden }, (_, i) => `h${i + 1}(t-1)`);
     default:
@@ -67,7 +67,7 @@ export function memoryLabels(mode: MemoryMode, hidden: number): string[] {
   }
 }
 
-/** Forma della rete a strati per una configurazione: [sensori + memoria, nascosto, 5 azioni]. */
+/** Layered network shape for a configuration: [sensors + memory, hidden, 5 actions]. */
 export function brainShape(config: SimConfig): NetworkShape {
   const inputs = sensorLayout(config.sensors).size + memorySize(config.sensors.MEMORY, config.hidden);
   return { sizes: [inputs, config.hidden, ACTIONS.length], activations: ['tanh', 'linear'] };
@@ -78,7 +78,7 @@ export function brainInputLabels(config: SimConfig): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Rete a strati (MLP), con memoria opzionale
+// Layered network (MLP), with optional memory
 // ---------------------------------------------------------------------------
 
 export class MlpBrain implements Brain {
@@ -95,7 +95,7 @@ export class MlpBrain implements Brain {
     const hidden = network.shape.sizes[network.shape.sizes.length - 2] as number;
     this.state = new Float64Array(memorySize(memory, hidden));
     if (inputLabels.length !== network.shape.sizes[0]) {
-      throw new RangeError(`Il cervello ha ${network.shape.sizes[0]} input ma ${inputLabels.length} etichette`);
+      throw new RangeError(`The brain has ${network.shape.sizes[0]} inputs but ${inputLabels.length} labels`);
     }
   }
 
@@ -106,7 +106,7 @@ export class MlpBrain implements Brain {
     const result = forward(this.network, input);
     const actionIndex = argmax(result.output);
 
-    // la memoria per il prossimo tick
+    // the memory for the next tick
     if (this.memory === 'hidden') {
       this.state = result.activations[result.activations.length - 2]!.slice();
     } else if (this.memory === 'action') {
@@ -128,7 +128,7 @@ export class MlpBrain implements Brain {
   }
 }
 
-/** Cervello a strati da un genoma piatto, con la forma e la memoria della configurazione. */
+/** Layered brain from a flat genome, with the configuration's shape and memory. */
 export function mlpBrainFromGenome(genome: ArrayLike<number>, config: SimConfig): MlpBrain {
   return new MlpBrain(decode(genome, brainShape(config)), config.sensors.MEMORY, brainInputLabels(config));
 }

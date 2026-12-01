@@ -1,30 +1,30 @@
 /**
- * Rete neurale feed-forward completamente connessa.
+ * Fully connected feed-forward neural network.
  *
- * Una rete è una sequenza di strati. Lo strato l trasforma il vettore
- * a_{l-1} (le uscite dello strato precedente, o l'input per il primo) in:
+ * A network is a sequence of layers. Layer l transforms the vector
+ * a_{l-1} (the outputs of the previous layer, or the input for the first one) into:
  *
- *     z_l = W_l · a_{l-1} + b_l        (somma pesata: "pre-attivazione")
- *     a_l = f_l(z_l)                    (attivazione, elemento per elemento)
+ *     z_l = W_l · a_{l-1} + b_l        (weighted sum: "pre-activation")
+ *     a_l = f_l(z_l)                    (activation, element-wise)
  *
- * Il cervello del nano è [35 → 12 (tanh) → 5 (linear)], ma qui la rete è
- * generica: qualsiasi numero di strati e di neuroni (serve anche per XOR).
+ * The dwarf's brain is [35 → 12 (tanh) → 5 (linear)], but here the network is
+ * generic: any number of layers and neurons (it is also used for XOR).
  */
 
 import type { Rng } from '../rng.ts';
 import { getActivation, type ActivationName } from './activations.ts';
 import { cloneMatrix, matrix, matVec, vector, vectorFrom, type Matrix, type Vector } from './math.ts';
 
-/** Descrizione serializzabile della forma di una rete. */
+/** Serializable description of a network's shape. */
 export interface NetworkShape {
-  /** Neuroni per strato, input compreso. Es. [35, 12, 5]. */
+  /** Neurons per layer, input included. E.g. [35, 12, 5]. */
   readonly sizes: readonly number[];
-  /** Attivazione di ogni strato dopo l'input: lunghezza = sizes.length - 1. */
+  /** Activation of each layer after the input: length = sizes.length - 1. */
   readonly activations: readonly ActivationName[];
 }
 
 export interface Layer {
-  /** Forma (neuroni in uscita × neuroni in ingresso). */
+  /** Shape (output neurons × input neurons). */
   readonly weights: Matrix;
   readonly biases: Vector;
   readonly activation: ActivationName;
@@ -35,31 +35,31 @@ export interface Network {
   readonly layers: readonly Layer[];
 }
 
-/** Tutto ciò che il forward calcola: serve al backward e alla visualizzazione del "cervello". */
+/** Everything the forward pass computes: needed by the backward pass and by the "brain" visualization. */
 export interface ForwardResult {
   /**
-   * Uscite di ogni strato, input compreso: activations[0] = input,
-   * activations[l] = a_l. L'ultima è l'output della rete.
+   * Outputs of every layer, input included: activations[0] = input,
+   * activations[l] = a_l. The last one is the network's output.
    */
   readonly activations: readonly Vector[];
-  /** Pre-attivazioni z_l di ogni strato dopo l'input (preActivations[l-1] = z_l). */
+  /** Pre-activations z_l of every layer after the input (preActivations[l-1] = z_l). */
   readonly preActivations: readonly Vector[];
   readonly output: Vector;
 }
 
 // ---------------------------------------------------------------------------
-// Creazione
+// Creation
 // ---------------------------------------------------------------------------
 
 /**
- * Crea una rete con pesi inizializzati con Xavier/Glorot uniforme:
+ * Creates a network with weights initialized with uniform Xavier/Glorot:
  *
  *     W ~ U(-limit, limit),   limit = sqrt(6 / (n_in + n_out))
  *
- * L'idea: se i pesi sono troppo grandi le tanh saturano (gradiente ~0),
- * se sono troppo piccoli il segnale si spegne strato dopo strato. Questa
- * scala mantiene circa costante la varianza del segnale attraverso la rete.
- * I bias partono da 0.
+ * The idea: if the weights are too large the tanh units saturate (gradient ~0),
+ * if they are too small the signal fades away layer after layer. This
+ * scale keeps the variance of the signal roughly constant across the network.
+ * Biases start at 0.
  */
 export function createNetwork(shape: NetworkShape, rng: Rng): Network {
   validateShape(shape);
@@ -96,11 +96,11 @@ export function cloneNetwork(net: Network): Network {
 // Forward
 // ---------------------------------------------------------------------------
 
-/** Propaga l'input attraverso la rete e restituisce anche tutti i valori intermedi. */
+/** Propagates the input through the network and also returns all the intermediate values. */
 export function forward(net: Network, input: ArrayLike<number>): ForwardResult {
   const inputSize = net.shape.sizes[0] as number;
   if (input.length !== inputSize) {
-    throw new RangeError(`forward: input di lunghezza ${input.length}, attesa ${inputSize}`);
+    throw new RangeError(`forward: input of length ${input.length}, expected ${inputSize}`);
   }
 
   let a = vectorFrom(input);
@@ -122,12 +122,12 @@ export function forward(net: Network, input: ArrayLike<number>): ForwardResult {
 }
 
 // ---------------------------------------------------------------------------
-// Genoma: la rete "srotolata" in un solo vettore di numeri
+// Genome: the network "unrolled" into a single vector of numbers
 // ---------------------------------------------------------------------------
 
 /**
- * Numero totale di parametri:  Σ_l (n_in · n_out + n_out).
- * Per il nano: (35·12 + 12) + (12·5 + 5) = 497.
+ * Total number of parameters:  Σ_l (n_in · n_out + n_out).
+ * For the dwarf: (35·12 + 12) + (12·5 + 5) = 497.
  */
 export function parameterCount(shape: NetworkShape): number {
   let count = 0;
@@ -140,11 +140,11 @@ export function parameterCount(shape: NetworkShape): number {
 }
 
 /**
- * Rete → genoma. Ordine: per ogni strato prima W (per righe) poi b.
- * Per una rete a 2 strati: W1, b1, W2, b2.
+ * Network → genome. Order: for each layer first W (row by row), then b.
+ * For a 2-layer network: W1, b1, W2, b2.
  *
- * L'evoluzione non sa nulla di strati e neuroni: muta e incrocia questo
- * vettore piatto, e `decode` lo trasforma di nuovo in una rete.
+ * Evolution knows nothing about layers and neurons: it mutates and crosses over this
+ * flat vector, and `decode` turns it back into a network.
  */
 export function encode(net: Network): Float64Array {
   const genome = new Float64Array(parameterCount(net.shape));
@@ -158,12 +158,12 @@ export function encode(net: Network): Float64Array {
   return genome;
 }
 
-/** Genoma → rete (copia i valori: modificare la rete non tocca il genoma). */
+/** Genome → network (copies the values: modifying the network does not touch the genome). */
 export function decode(genome: ArrayLike<number>, shape: NetworkShape): Network {
   validateShape(shape);
   const expected = parameterCount(shape);
   if (genome.length !== expected) {
-    throw new RangeError(`decode: genoma di ${genome.length} parametri, attesi ${expected}`);
+    throw new RangeError(`decode: genome of ${genome.length} parameters, expected ${expected}`);
   }
   const values = Float64Array.from(genome);
   const layers: Layer[] = [];
@@ -184,16 +184,16 @@ export function decode(genome: ArrayLike<number>, shape: NetworkShape): Network 
 
 function validateShape(shape: NetworkShape): void {
   if (shape.sizes.length < 2) {
-    throw new RangeError('Una rete ha almeno uno strato di input e uno di output');
+    throw new RangeError('A network has at least one input layer and one output layer');
   }
   if (shape.activations.length !== shape.sizes.length - 1) {
     throw new RangeError(
-      `Servono ${shape.sizes.length - 1} attivazioni (una per strato dopo l'input), ricevute ${shape.activations.length}`,
+      `${shape.sizes.length - 1} activations are required (one per layer after the input), got ${shape.activations.length}`,
     );
   }
   for (const size of shape.sizes) {
     if (!Number.isInteger(size) || size < 1) {
-      throw new RangeError(`Dimensione di strato non valida: ${size}`);
+      throw new RangeError(`Invalid layer size: ${size}`);
     }
   }
 }

@@ -1,18 +1,18 @@
 /**
- * Sensori: trasformano ciò che il nano "vede" in un vettore di numeri,
- * l'input della sua rete (DESIGN.md §4.1).
+ * Sensors: they turn what the dwarf "sees" into a vector of numbers, the
+ * input of its network (DESIGN.md §4.1).
  *
- * Scenario classico (35 input):
- *   [0..31]  8 celle vicine × one-hot su 4 categorie (vuoto, scavabile, oro, fungo)
- *            bedrock = tutti zeri
- *   [32]     energia residua / START_ENERGY, troncata a 1
- *   [33..34] direzione dell'oro più vicino entro R: (dx / R, dy / R), oppure (0, 0)
+ * Classic scenario (35 inputs):
+ *   [0..31]  8 neighboring cells × one-hot over 4 categories (empty, diggable, gold, food)
+ *            bedrock = all zeros
+ *   [32]     remaining energy / START_ENERGY, capped at 1
+ *   [33..34] direction of the nearest gold within R: (dx / R, dy / R), or (0, 0)
  *
- * Con FOOD_SENSE (fase 4) si aggiunge la direzione del fungo più vicino.
- * Con i pericoli (fase 4) le categorie diventano 6 (+ acqua, instabile) e si
- * aggiungono "in acqua" (tick in acqua / DROWN_TICKS) e "pericolo" (1 se il
- * nano è nell'area di un crollo in arrivo). Con DWARF_SENSE_RADIUS > 0 si
- * aggiunge "nani vicini". La memoria non è un sensore: la aggiunge il cervello.
+ * With FOOD_SENSE (phase 4) the direction of the nearest mushroom is added.
+ * With hazards (phase 4) there are 6 categories (+ water, unstable) and
+ * "in water" (ticks in water / DROWN_TICKS) and "danger" (1 if the dwarf is in
+ * the area of an upcoming collapse) are added. With DWARF_SENSE_RADIUS > 0
+ * "dwarves near" is added. Memory is not a sensor: the brain adds it.
  */
 
 import { SENSORS, type SensorConfig, type ViewMode } from '../config.ts';
@@ -20,19 +20,19 @@ import { getTile, type Grid, type Point } from '../world/grid.ts';
 import { isPassable, senseCategories, senseCategory, Tile } from '../world/tiles.ts';
 import { inCollapseZone, type Dwarf, type World } from '../world/world.ts';
 
-/** Vicini in senso orario partendo da nord (y cresce verso il basso). */
+/** Neighbors clockwise starting from north (y grows downward). */
 export const NEIGHBORS = [
   { dx: 0, dy: -1, label: 'N' },
   { dx: 1, dy: -1, label: 'NE' },
   { dx: 1, dy: 0, label: 'E' },
   { dx: 1, dy: 1, label: 'SE' },
   { dx: 0, dy: 1, label: 'S' },
-  { dx: -1, dy: 1, label: 'SO' },
-  { dx: -1, dy: 0, label: 'O' },
-  { dx: -1, dy: -1, label: 'NO' },
+  { dx: -1, dy: 1, label: 'SW' },
+  { dx: -1, dy: 0, label: 'W' },
+  { dx: -1, dy: -1, label: 'NW' },
 ] as const;
 
-/** Celle osservate nelle viste a griglia, riga per riga, senza il centro. */
+/** Cells observed in the grid views, row by row, without the center. */
 export function viewOffsets(view: ViewMode): ReadonlyArray<{ dx: number; dy: number; label: string }> {
   if (view === 'grid3' || view === 'rays') {
     return NEIGHBORS;
@@ -48,12 +48,12 @@ export function viewOffsets(view: ViewMode): ReadonlyArray<{ dx: number; dy: num
   return cells;
 }
 
-/** Categorie lungo un raggio: "libero" (spazio percorribile) + quelle diverse da "vuoto". */
+/** Categories along a ray: "free" (walkable space) + the ones other than "empty". */
 function rayCategories(categories: readonly string[]): string[] {
-  return ['libero', ...categories.filter((c) => c !== 'vuoto')];
+  return ['free', ...categories.filter((c) => c !== 'empty')];
 }
 
-/** Dove sta ogni input nel vettore: dipende dalla configurazione dei sensori. */
+/** Where each input sits in the vector: depends on the sensor configuration. */
 export interface SensorLayout {
   readonly size: number;
   readonly labels: readonly string[];
@@ -61,7 +61,7 @@ export interface SensorLayout {
   readonly energy: number;
   readonly goldDx: number;
   readonly goldDy: number;
-  /** -1 se l'input non c'è. */
+  /** -1 if the input is absent. */
   readonly foodDx: number;
   readonly foodDy: number;
   readonly water: number;
@@ -75,14 +75,14 @@ export function sensorLayout(config: SensorConfig = SENSORS): SensorLayout {
     config.VIEW === 'rays'
       ? NEIGHBORS.flatMap((n) => rayCategories(categories).map((c) => `${n.label}→${c}`))
       : viewOffsets(config.VIEW).flatMap((n) => categories.map((c) => `${n.label}:${c}`));
-  const energy = labels.push('energia') - 1;
-  const goldDx = labels.push('oro dx') - 1;
-  const goldDy = labels.push('oro dy') - 1;
-  const foodDx = config.FOOD_SENSE ? labels.push('fungo dx') - 1 : -1;
-  const foodDy = config.FOOD_SENSE ? labels.push('fungo dy') - 1 : -1;
-  const water = config.HAZARDS ? labels.push('in acqua') - 1 : -1;
-  const danger = config.HAZARDS ? labels.push('pericolo') - 1 : -1;
-  const dwarves = config.DWARF_SENSE_RADIUS > 0 ? labels.push('nani vicini') - 1 : -1;
+  const energy = labels.push('energy') - 1;
+  const goldDx = labels.push('gold dx') - 1;
+  const goldDy = labels.push('gold dy') - 1;
+  const foodDx = config.FOOD_SENSE ? labels.push('food dx') - 1 : -1;
+  const foodDy = config.FOOD_SENSE ? labels.push('food dy') - 1 : -1;
+  const water = config.HAZARDS ? labels.push('in water') - 1 : -1;
+  const danger = config.HAZARDS ? labels.push('danger') - 1 : -1;
+  const dwarves = config.DWARF_SENSE_RADIUS > 0 ? labels.push('dwarves near') - 1 : -1;
   return { size: labels.length, labels, categories, energy, goldDx, goldDy, foodDx, foodDy, water, danger, dwarves };
 }
 
@@ -97,13 +97,13 @@ function cachedLayout(config: SensorConfig): SensorLayout {
   return layout;
 }
 
-/** Etichette dello scenario classico (35 input). */
+/** Labels of the Classic scenario (35 inputs). */
 export const INPUT_LABELS: readonly string[] = sensorLayout(SENSORS).labels;
 export const ENERGY_INPUT = sensorLayout(SENSORS).energy;
 export const GOLD_DX_INPUT = sensorLayout(SENSORS).goldDx;
 export const GOLD_DY_INPUT = sensorLayout(SENSORS).goldDy;
 
-/** Legge i sensori del nano e restituisce il vettore di input (senza memoria). */
+/** Reads the dwarf's sensors and returns the input vector (without memory). */
 export function readSensors(world: World, dwarf: Dwarf, config: SensorConfig = SENSORS): Float64Array {
   const layout = cachedLayout(config);
   const input = new Float64Array(layout.size);
@@ -156,11 +156,11 @@ export function readSensors(world: World, dwarf: Dwarf, config: SensorConfig = S
 }
 
 /**
- * Vista a raggi: per ognuna delle 8 direzioni, fino a RAY_LENGTH celle o al bedrock.
- *   libero        → celle percorribili consecutive dalla prima, / RAY_LENGTH
- *   ogni categoria → (R - d + 1) / R per la prima cella di quella categoria a distanza d
- *                    (1 se adiacente, 0 se non c'è); il raggio "vede attraverso" la
- *                    roccia, come il senso dell'oro
+ * Ray view: for each of the 8 directions, up to RAY_LENGTH cells or the bedrock.
+ *   free           → consecutive walkable cells from the first one, / RAY_LENGTH
+ *   each category  → (R - d + 1) / R for the first cell of that category at distance d
+ *                    (1 if adjacent, 0 if there is none); the ray "sees through"
+ *                    rock, like the gold sense
  */
 function readRays(grid: Grid, from: Point, config: SensorConfig, categories: readonly string[], out: Float64Array): void {
   const R = config.RAY_LENGTH;
@@ -182,7 +182,7 @@ function readRays(grid: Grid, from: Point, config: SensorConfig, categories: rea
       }
       const category = senseCategory(tile, config.HAZARDS);
       const name = categories[category];
-      const slot = name === undefined || name === 'vuoto' ? -1 : rayCats.indexOf(name);
+      const slot = name === undefined || name === 'empty' ? -1 : rayCats.indexOf(name);
       if (slot > 0 && out[base + slot] === 0) {
         out[base + slot] = (R - d + 1) / R;
       }
@@ -192,16 +192,16 @@ function readRays(grid: Grid, from: Point, config: SensorConfig, categories: rea
 }
 
 /**
- * Oro più vicino entro `radius` (distanza di Chebyshev: il quadrato di lato
- * 2R+1 centrato sul nano). Si cerca per anelli concentrici, dal più vicino;
- * nello stesso anello vince la distanza euclidea minore, poi l'ordine di
- * scansione (riga per riga): il risultato è deterministico.
+ * Nearest gold within `radius` (Chebyshev distance: the square of side 2R+1
+ * centered on the dwarf). The search goes by concentric rings, nearest first;
+ * within the same ring the smallest Euclidean distance wins, then the scan
+ * order (row by row): the result is deterministic.
  */
 export function nearestGold(grid: Grid, from: Point, radius: number): Point | null {
   return nearestTile(grid, from, radius, Tile.GOLD);
 }
 
-/** Come `nearestGold`, per un tipo di cella qualsiasi. */
+/** Like `nearestGold`, for any cell type. */
 export function nearestTile(grid: Grid, from: Point, radius: number, tile: Tile): Point | null {
   for (let r = 1; r <= radius; r += 1) {
     let best: Point | null = null;
@@ -209,7 +209,7 @@ export function nearestTile(grid: Grid, from: Point, radius: number, tile: Tile)
     for (let dy = -r; dy <= r; dy += 1) {
       for (let dx = -r; dx <= r; dx += 1) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) {
-          continue; // solo il bordo dell'anello r
+          continue; // only the edge of ring r
         }
         if (getTile(grid, from.x + dx, from.y + dy) === tile) {
           const dist = dx * dx + dy * dy;

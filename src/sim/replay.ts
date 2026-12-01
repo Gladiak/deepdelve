@@ -1,8 +1,8 @@
 /**
- * Una "replica" per la UI: uno o più nani sulla stessa mappa, avanzati
- * insieme un tick alla volta. Ogni nano è in una partita (`Match`): da solo
- * nella propria copia della mappa, oppure insieme ad altri nella stessa
- * miniera (scenario con competizione).
+ * A "replay" for the UI: one or more dwarves on the same map, advanced
+ * together one tick at a time. Each dwarf is in a game (`Match`): alone in its
+ * own copy of the map, or together with others in the same mine (scenario
+ * with competition).
  */
 
 import type { Brain } from '../agent/brain.ts';
@@ -13,9 +13,9 @@ import type { Match, TickRecord } from './evaluate.ts';
 export interface ReplayEntry {
   readonly label: string;
   readonly match: Match;
-  /** Indice del nano nella sua partita. */
+  /** Index of the dwarf in its game. */
   readonly slot: number;
-  /** Fitness ottenuta in valutazione (media sulle mappe), se nota. */
+  /** Fitness obtained in evaluation (mean over the maps), if known. */
   readonly evaluatedFitness?: number;
 }
 
@@ -42,7 +42,7 @@ export class Replay {
     this.matches = [...new Set(entries.map((e) => e.match))];
   }
 
-  /** true se tutti i nani sono nella stessa miniera. */
+  /** true if all the dwarves are in the same mine. */
   get shared(): boolean {
     return this.matches.length === 1 && this.entries.length > 1;
   }
@@ -55,7 +55,7 @@ export class Replay {
     return this.matches.every((m) => m.done);
   }
 
-  /** Un tick per ogni partita ancora in corso. */
+  /** One tick for every game still in progress. */
   step(): void {
     for (const match of this.matches) {
       match.step();

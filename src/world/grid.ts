@@ -1,6 +1,6 @@
 /**
- * Griglia della miniera: un `Uint8Array` piatto con una cella per posizione.
- * La cella (x, y) sta in posizione y * width + x.
+ * Mine grid: a flat `Uint8Array` with one cell per position.
+ * Cell (x, y) is at index y * width + x.
  */
 
 import { Tile } from './tiles.ts';
@@ -28,7 +28,7 @@ export function inBounds(grid: Grid, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < grid.width && y < grid.height;
 }
 
-/** Fuori dalla griglia si legge bedrock: il bordo del mondo è invalicabile. */
+/** Outside the grid reads as bedrock: the edge of the world cannot be crossed. */
 export function getTile(grid: Grid, x: number, y: number): Tile {
   if (!inBounds(grid, x, y)) {
     return Tile.BEDROCK;

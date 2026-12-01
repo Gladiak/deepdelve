@@ -1,7 +1,7 @@
 /**
- * Da un file JSON salvato a un cervello pronto a giocare, con la
- * configurazione dello scenario in cui è stato evoluto. Punto unico per UI e
- * script: riconosce sia le reti a strati sia i genomi NEAT (fase 5).
+ * From a saved JSON file to a brain ready to play, with the configuration of
+ * the scenario it was evolved in. Single entry point for UI and scripts: it
+ * recognizes both layered networks and NEAT genomes (phase 5).
  */
 
 import { mlpBrainFromGenome, type Brain } from '../agent/brain.ts';
@@ -14,7 +14,7 @@ export interface LoadedBrain {
   readonly brain: Brain;
   readonly config: SimConfig;
   readonly meta: GenomeMeta;
-  /** Il file originale: serve per creare altri cervelli identici (es. una partita per nano). */
+  /** The original file: needed to create more identical brains (e.g. one game per dwarf). */
   readonly file: unknown;
 }
 

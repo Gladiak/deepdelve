@@ -1,27 +1,27 @@
 /**
- * Tutti i parametri del progetto in un unico posto (DESIGN.md §5.4).
+ * All the project's parameters in one place (DESIGN.md §5.4).
  *
- * Ogni gruppo ha un'interfaccia: il codice riceve la configurazione come
- * parametro, così test ed esperimenti possono cambiarla senza toccare le
- * costanti. Uno *scenario* è una configurazione completa con un nome:
- *   - classic: le regole delle fasi 0–3 (il campione alpha gioca qui)
- *   - deep:    le complicazioni della fase 4 (acqua, crolli, altri nani, memoria)
+ * Every group has an interface: code receives the configuration as a
+ * parameter, so tests and experiments can change it without touching the
+ * constants. A *scenario* is a complete configuration with a name:
+ *   - classic: the rules of phases 0–3 (the alpha champion plays here)
+ *   - deep:    the phase 4 complications (water, collapses, other dwarves, memory)
  */
 
 import type { NetworkShape } from './nn/network.ts';
 
 // ---------------------------------------------------------------------------
-// Mondo (DESIGN.md §3)
+// World (DESIGN.md §3)
 // ---------------------------------------------------------------------------
 
 export interface WorldConfig {
   readonly WIDTH: number;
   readonly HEIGHT: number;
   readonly START_ENERGY: number;
-  /** Energia consumata a ogni tick, qualunque cosa faccia il nano. */
+  /** Energy spent every tick, whatever the dwarf does. */
   readonly TICK_COST: number;
   readonly MUSHROOM_ENERGY: number;
-  /** Energia extra per scavare una cella. */
+  /** Extra energy to dig a cell. */
   readonly DIG_COST: {
     readonly DIRT: number;
     readonly ROCK: number;
@@ -29,14 +29,16 @@ export interface WorldConfig {
     readonly UNSTABLE: number;
   };
   readonly MAX_TICKS: number;
-  /** Energia extra per entrare (o restare) in una cella d'acqua. */
+  /** Extra energy to enter (or stay in) a water cell. */
   readonly WATER_COST: number;
-  /** Tick consecutivi in acqua oltre i quali il nano annega. */
+  /** Consecutive ticks in water after which the dwarf drowns. */
   readonly DROWN_TICKS: number;
-  /** Tick tra lo scavo di una roccia instabile e il crollo. */
+  /** Ticks between digging an unstable rock and the collapse. */
   readonly COLLAPSE_DELAY: number;
-  /** Raggio (Chebyshev) del crollo: le celle vuote diventano detriti, chi c'è dentro muore. */
+  /** Collapse radius (Chebyshev): empty cells become rubble, whoever is inside dies. */
   readonly COLLAPSE_RADIUS: number;
+  /** Extra energy for every tick spent in gas (phase 6). */
+  readonly GAS_COST: number;
 }
 
 export const WORLD: WorldConfig = {
@@ -51,29 +53,30 @@ export const WORLD: WorldConfig = {
   DROWN_TICKS: 4,
   COLLAPSE_DELAY: 3,
   COLLAPSE_RADIUS: 1,
+  GAS_COST: 3,
 };
 
-/** Generazione procedurale della mappa (DESIGN.md §3.4). */
+/** Procedural map generation (DESIGN.md §3.4). */
 export interface MapConfig {
-  /** Scala del value noise: più piccola = gallerie e zone di roccia più grandi. */
+  /** Value noise scale: smaller = larger tunnels and rock areas. */
   readonly NOISE_SCALE: number;
   readonly NOISE_OCTAVES: number;
-  /** Frazione delle celle interne che diventano gallerie vuote (noise più basso). */
+  /** Fraction of interior cells that become empty tunnels (lowest noise). */
   readonly EMPTY_FRACTION: number;
-  /** Frazione delle celle interne che diventano roccia (noise più alto). Il resto è terra. */
+  /** Fraction of interior cells that become rock (highest noise). The rest is dirt. */
   readonly ROCK_FRACTION: number;
-  /** Oro e funghi: frazione delle celle interne, con un minimo garantito. */
+  /** Gold and mushrooms: fraction of interior cells, with a guaranteed minimum. */
   readonly GOLD_DENSITY: number;
   readonly MIN_GOLD: number;
   readonly MUSHROOM_DENSITY: number;
   readonly MIN_MUSHROOMS: number;
-  /** Lato della caverna vuota di partenza, al centro della mappa. */
+  /** Side of the empty starting cave, in the middle of the map. */
   readonly START_CAVE: number;
-  /** Frazione delle celle interne coperte da pozze d'acqua (0 = niente acqua). */
+  /** Fraction of interior cells covered by water pools (0 = no water). */
   readonly WATER_FRACTION: number;
-  /** Frazione delle celle solide che diventano roccia instabile. */
+  /** Fraction of solid cells that become unstable rock. */
   readonly UNSTABLE_FRACTION: number;
-  /** Probabilità che una cella solida accanto all'oro sia instabile (rischio vicino al premio). */
+  /** Probability that a solid cell next to gold is unstable (risk near the reward). */
   readonly UNSTABLE_NEAR_GOLD: number;
 }
 
@@ -93,37 +96,37 @@ export const MAP: MapConfig = {
 };
 
 // ---------------------------------------------------------------------------
-// Cervello (DESIGN.md §4)
+// Brain (DESIGN.md §4)
 // ---------------------------------------------------------------------------
 
 /**
- * Memoria del nano (fase 4): cosa del tick precedente rientra come input.
- *   none   → nessuna memoria (rete puramente reattiva)
- *   action → l'azione scelta al tick precedente (one-hot, 5 input)
- *   hidden → le attivazioni dello strato nascosto al tick precedente (rete di Elman)
+ * The dwarf's memory (phase 4): what from the previous tick comes back as input.
+ *   none   → no memory (purely reactive network)
+ *   action → the action chosen on the previous tick (one-hot, 5 inputs)
+ *   hidden → the hidden layer's activations on the previous tick (Elman network)
  */
 export type MemoryMode = 'none' | 'action' | 'hidden';
 
 /**
- * Cosa vede il nano attorno a sé (fase 5, domande aperte di §9):
- *   grid3 → le 8 celle vicine (vista 3×3), one-hot per cella
- *   grid5 → le 24 celle della vista 5×5, one-hot per cella
- *   rays  → 8 raggi (le direzioni dei vicini): per ogni raggio quanto spazio
- *           libero c'è e quanto è vicina la prima cella di ogni categoria
+ * What the dwarf sees around itself (phase 5, open questions of §9):
+ *   grid3 → the 8 neighboring cells (3×3 view), one-hot per cell
+ *   grid5 → the 24 cells of the 5×5 view, one-hot per cell
+ *   rays  → 8 rays (the neighbor directions): for each ray how much free
+ *           space there is and how close the first cell of each category is
  */
 export type ViewMode = 'grid3' | 'grid5' | 'rays';
 
 export interface SensorConfig {
   readonly VIEW: ViewMode;
-  /** Lunghezza dei raggi nella vista `rays`. */
+  /** Length of the rays in the `rays` view. */
   readonly RAY_LENGTH: number;
-  /** Raggio (distanza di Chebyshev) entro cui il nano "sente" l'oro. */
+  /** Radius (Chebyshev distance) within which the dwarf "smells" gold. */
   readonly GOLD_SENSE_RADIUS: number;
-  /** Categorie e input per acqua e crolli (fase 4). */
+  /** Categories and inputs for water and collapses (phase 4). */
   readonly HAZARDS: boolean;
-  /** Direzione del fungo più vicino entro GOLD_SENSE_RADIUS (fase 4: per gestire l'energia). */
+  /** Direction of the nearest mushroom within GOLD_SENSE_RADIUS (phase 4: to manage energy). */
   readonly FOOD_SENSE: boolean;
-  /** Raggio entro cui il nano conta gli altri nani (0 = input assente). */
+  /** Radius within which the dwarf counts the other dwarves (0 = no such input). */
   readonly DWARF_SENSE_RADIUS: number;
   readonly MEMORY: MemoryMode;
 }
@@ -138,23 +141,23 @@ export const SENSORS: SensorConfig = {
   MEMORY: 'none',
 };
 
-/** Azioni possibili: l'indice è quello dell'output della rete. */
+/** Possible actions: the index is the network output's index. */
 export const ACTIONS = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'IDLE'] as const;
 export type Action = (typeof ACTIONS)[number];
 
 export const HIDDEN_SIZE = 12;
 
-/** 8 vicini × 4 categorie one-hot + energia + (dx, dy) dell'oro: lo scenario classico. */
+/** 8 neighbors × 4 one-hot categories + energy + gold (dx, dy): the Classic scenario. */
 export const INPUT_SIZE = 8 * 4 + 1 + 2;
 
-/** Cervello dello scenario classico: input → hidden (tanh) → output (lineare, argmax). */
+/** Classic scenario brain: input → hidden (tanh) → output (linear, argmax). */
 export const BRAIN_SHAPE: NetworkShape = {
   sizes: [INPUT_SIZE, HIDDEN_SIZE, ACTIONS.length],
   activations: ['tanh', 'linear'],
 };
 
 // ---------------------------------------------------------------------------
-// Neuroevoluzione (DESIGN.md §5)
+// Neuroevolution (DESIGN.md §5)
 // ---------------------------------------------------------------------------
 
 export interface EvolutionConfig {
@@ -163,9 +166,9 @@ export interface EvolutionConfig {
   readonly TOURNAMENT_K: number;
   readonly MUT_RATE: number;
   readonly MUT_SIGMA: number;
-  /** Mappe su cui si valuta ogni individuo: la fitness è la media. */
+  /** Maps each individual is evaluated on: the fitness is the mean. */
   readonly EVAL_MAPS: number;
-  /** Nani nella stessa miniera durante la valutazione (1 = ognuno da solo). */
+  /** Dwarves in the same mine during evaluation (1 = each on its own). */
   readonly COMPETITORS: number;
   readonly CROSSOVER: 'uniform' | 'onePoint';
 }
@@ -174,8 +177,8 @@ export const EVOLUTION: EvolutionConfig = {
   POPULATION: 100,
   ELITE: 5,
   TOURNAMENT_K: 4,
-  // Tarati in fase 2 (300 generazioni, seed 1-3): rispetto a 0.1 / 0.3 / 2 mappe
-  // il campione raccoglie più oro su mappe nuove e va verso l'oro più spesso.
+  // Tuned in phase 2 (300 generations, seeds 1-3): compared to 0.1 / 0.3 / 2 maps
+  // the champion collects more gold on new maps and heads toward gold more often.
   MUT_RATE: 0.05,
   MUT_SIGMA: 0.2,
   EVAL_MAPS: 4,
@@ -183,14 +186,14 @@ export const EVOLUTION: EvolutionConfig = {
   CROSSOVER: 'uniform',
 };
 
-/** Pesi della fitness (DESIGN.md §5.3). */
+/** Fitness weights (DESIGN.md §5.3). */
 export interface FitnessConfig {
   readonly GOLD_WEIGHT: number;
   readonly EXPLORE_WEIGHT: number;
   readonly IDLE_PENALTY: number;
   /**
-   * Premio per ogni tick vissuto. Provato in fase 4 (0.02 e 0.05): allunga la
-   * vita ma non aumenta l'oro raccolto, quindi resta a 0.
+   * Reward for every tick lived. Tried in phase 4 (0.02 and 0.05): it makes
+   * lives longer but does not increase the gold collected, so it stays at 0.
    */
   readonly SURVIVAL_WEIGHT: number;
 }
@@ -203,12 +206,12 @@ export const FITNESS: FitnessConfig = {
 };
 
 // ---------------------------------------------------------------------------
-// Scenari
+// Scenarios
 // ---------------------------------------------------------------------------
 
 export type ScenarioId = 'classic' | 'deep';
 
-/** Configurazione completa di una simulazione: quello che serve al Worker e agli script. */
+/** Complete configuration of a simulation: what the Worker and the scripts need. */
 export interface SimConfig {
   readonly scenario: ScenarioId;
   readonly world: WorldConfig;
@@ -219,7 +222,7 @@ export interface SimConfig {
   readonly fitness: FitnessConfig;
 }
 
-/** Fasi 0–3: miniera con terra, roccia, oro e funghi; ogni nano da solo, senza memoria. */
+/** Phases 0–3: a mine with dirt, rock, gold and mushrooms; each dwarf on its own, no memory. */
 export const CLASSIC_CONFIG: SimConfig = {
   scenario: 'classic',
   world: WORLD,
@@ -231,9 +234,9 @@ export const CLASSIC_CONFIG: SimConfig = {
 };
 
 /**
- * Fase 4: pozze d'acqua (si annega), roccia instabile che crolla (spesso
- * accanto all'oro), il conteggio degli altri nani e la memoria. I valori di
- * MEMORY e COMPETITORS vengono dagli esperimenti descritti in DESIGN.md §8.
+ * Phase 4: water pools (you can drown), unstable rock that collapses (often
+ * next to gold), the count of the other dwarves, and memory. The MEMORY and
+ * COMPETITORS values come from the experiments described in DESIGN.md §8.
  */
 export const DEEP_CONFIG: SimConfig = {
   scenario: 'deep',
@@ -247,13 +250,13 @@ export const DEEP_CONFIG: SimConfig = {
 
 export const SCENARIOS: Readonly<Record<ScenarioId, { readonly name: string; readonly description: string; readonly config: SimConfig }>> = {
   classic: {
-    name: 'Classico',
-    description: 'terra, roccia, oro e funghi; ogni nano da solo',
+    name: 'Classic',
+    description: 'dirt, rock, gold and mushrooms; each dwarf on its own',
     config: CLASSIC_CONFIG,
   },
   deep: {
-    name: 'Profondo',
-    description: 'acqua, crolli, altri nani e memoria',
+    name: 'Deep',
+    description: 'water, collapses, other dwarves and memory',
     config: DEEP_CONFIG,
   },
 };

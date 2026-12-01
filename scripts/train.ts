@@ -1,13 +1,13 @@
 /**
- * Evoluzione da riga di comando, senza rendering (Node 24 esegue TypeScript direttamente).
+ * Command-line evolution, no rendering (Node 24 runs TypeScript directly).
  *
  *   npm run train -- --generations 200 --seed 1 --out genomes/best.json
  *   npm run train -- --scenario deep --memory action --competitors 4
  *   npm run train -- --algo neat --generations 300
  *
- * Stampa le statistiche ogni `--every` generazioni e alla fine confronta, su
- * mappe mai viste, il migliore della prima generazione con il campione
- * dell'ultima (il migliore, sulle mappe nuove, tra gli elite).
+ * Prints the statistics every `--every` generations and at the end compares,
+ * on never-seen maps, the best of the first generation with the champion of
+ * the last one (the best among the elite on the new maps).
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -33,7 +33,7 @@ const { values } = parseArgs({
     every: { type: 'string', default: '10' },
     out: { type: 'string' },
     'test-maps': { type: 'string', default: '20' },
-    // override per gli esperimenti
+    // overrides for experiments
     population: { type: 'string' },
     'eval-maps': { type: 'string' },
     'mut-rate': { type: 'string' },
@@ -49,19 +49,19 @@ const { values } = parseArgs({
 });
 
 if (!(values.scenario in SCENARIOS)) {
-  throw new Error(`Scenario sconosciuto: ${values.scenario} (disponibili: ${Object.keys(SCENARIOS).join(', ')})`);
+  throw new Error(`Unknown scenario: ${values.scenario} (available: ${Object.keys(SCENARIOS).join(', ')})`);
 }
 const scenario = values.scenario as ScenarioId;
 const base = scenarioConfig(scenario);
 const num = (v: string | undefined, fallback: number): number => (v === undefined ? fallback : Number(v));
 const memory = (values.memory ?? base.sensors.MEMORY) as MemoryMode;
 if (!['none', 'action', 'hidden'].includes(memory)) {
-  throw new Error(`Memoria sconosciuta: ${memory}`);
+  throw new Error(`Unknown memory: ${memory}`);
 }
 
 const view = (values.view ?? base.sensors.VIEW) as ViewMode;
 if (!['grid3', 'grid5', 'rays'].includes(view)) {
-  throw new Error(`Vista sconosciuta: ${view}`);
+  throw new Error(`Unknown view: ${view}`);
 }
 const crossover = (values.crossover ?? base.evolution.CROSSOVER) as 'uniform' | 'onePoint';
 
@@ -88,7 +88,7 @@ const evo = config.evolution;
 
 const algo = values.algo === 'neat' ? 'neat' : 'mlp';
 
-/** Un candidato qualsiasi (rete a strati o NEAT): come farlo giocare e come salvarlo. */
+/** Any candidate (layered network or NEAT): how to make it play and how to save it. */
 interface Candidate {
   readonly brain: () => Brain;
   readonly file: (meta: GenomeMeta) => unknown;
@@ -107,11 +107,11 @@ const population = algo === 'neat' ? new NeatPopulation(runSeed, config) : new P
 const fmt = (v: number): string => v.toFixed(2).padStart(7);
 
 console.log(
-  `Deep Delve · ${SCENARIOS[scenario].name} · ${algo === 'neat' ? 'NEAT' : 'rete a strati'} · seed ${runSeed} · ${generations} generazioni · popolazione ${evo.POPULATION} · ` +
-    `mappe ${evo.EVAL_MAPS} · memoria ${memory} · vista ${view} · nani per miniera ${evo.COMPETITORS} · ` +
-    (algo === 'neat' ? `input ${brainShape(config).sizes[0]}` : `mutazione ${evo.MUT_RATE}/${evo.MUT_SIGMA} · crossover ${crossover} · rete [${brainShape(config).sizes.join(', ')}]`),
+  `Deep Delve · ${SCENARIOS[scenario].name} · ${algo === 'neat' ? 'NEAT' : 'layered network'} · seed ${runSeed} · ${generations} generations · population ${evo.POPULATION} · ` +
+    `maps ${evo.EVAL_MAPS} · memory ${memory} · view ${view} · dwarves per mine ${evo.COMPETITORS} · ` +
+    (algo === 'neat' ? `inputs ${brainShape(config).sizes[0]}` : `mutation ${evo.MUT_RATE}/${evo.MUT_SIGMA} · crossover ${crossover} · network [${brainShape(config).sizes.join(', ')}]`),
 );
-console.log(` gen |     max |   media | mediana | oro best | oro medio | esplorate best${algo === 'neat' ? ' | specie | nascosti | conn.' : ''}`);
+console.log(` gen |     max |    mean |  median | best gold | mean gold | best explored${algo === 'neat' ? ' | species |   hidden | conn.' : ''}`);
 
 type AnyResult = { stats: GenerationStats; ranked: ReadonlyArray<{ genome: Float64Array | NeatGenome; fitness: number }> };
 const started = performance.now();
@@ -129,13 +129,13 @@ for (let g = 0; g < generations; g += 1) {
   }
 }
 const seconds = (performance.now() - started) / 1000;
-console.log(`Tempo: ${seconds.toFixed(1)} s (${((seconds * 1000) / generations).toFixed(0)} ms/generazione)`);
+console.log(`Time: ${seconds.toFixed(1)} s (${((seconds * 1000) / generations).toFixed(0)} ms/generation)`);
 
 const asCandidate = (genome: Float64Array | NeatGenome): Candidate =>
   genome instanceof Float64Array ? mlpCandidate(genome) : neatCandidate(genome);
 
-// Mappe mai viste: il campione è il migliore, su queste, tra i primi dell'ultima generazione
-// (il primo in classifica può essere solo fortunato sulle sue mappe).
+// Never-seen maps: the champion is the best on these among the top of the last generation
+// (the first in the ranking may just have been lucky on its own maps).
 const unseen = testMaps(runSeed, Number(values['test-maps']), config);
 let champion: { candidate: Candidate; fitness: number } | null = null;
 if (first && last) {
@@ -146,9 +146,9 @@ if (first && last) {
       champion = { candidate, fitness };
     }
   }
-  console.log(`Su ${unseen.length} mappe nuove, da solo:`);
-  console.log(formatReport('  migliore gen 0   ', behaviorReport(asCandidate(first.ranked[0]!.genome).brain(), unseen, config)));
-  console.log(formatReport(`  campione gen ${String(last.stats.generation).padEnd(4)}`, behaviorReport(champion!.candidate.brain(), unseen, config)));
+  console.log(`On ${unseen.length} new maps, alone:`);
+  console.log(formatReport('  best gen 0       ', behaviorReport(asCandidate(first.ranked[0]!.genome).brain(), unseen, config)));
+  console.log(formatReport(`  champion gen ${String(last.stats.generation).padEnd(4)}`, behaviorReport(champion!.candidate.brain(), unseen, config)));
 }
 
 if (values.out && last && champion) {
@@ -161,5 +161,5 @@ if (values.out && last && champion) {
   });
   mkdirSync(dirname(values.out), { recursive: true });
   writeFileSync(values.out, `${JSON.stringify(file)}\n`);
-  console.log(`Genoma salvato in ${values.out}`);
+  console.log(`Genome saved to ${values.out}`);
 }

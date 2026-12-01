@@ -1,13 +1,13 @@
 /**
- * Imitation learning da riga di comando (fase 5).
+ * Command-line imitation learning (phase 5).
  *
  *   npm run imitate -- --teacher genomes/alpha-champion.json --maps 30 --dagger 3 --out genomes/student.json
- *   npm run imitate -- --demos partite.json --scenario classic --out genomes/allievo.json
+ *   npm run imitate -- --demos games.json --scenario classic --out genomes/student.json
  *
- * Con --teacher l'allievo impara da un campione evoluto: prima behavior
- * cloning sulle sue partite, poi (con --dagger N) N giri di DAgger. Con
- * --demos impara da partite registrate a mano nella modalità Gioca.
- * Alla fine confronta insegnante e allievo sulle stesse mappe nuove.
+ * With --teacher the student learns from an evolved champion: first behavior
+ * cloning on its games, then (with --dagger N) N rounds of DAgger. With
+ * --demos it learns from games recorded by hand in Play mode.
+ * At the end it compares teacher and student on the same new maps.
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -51,33 +51,33 @@ let demos: Demo[];
 if (values.teacher) {
   const loaded = loadBrain(JSON.parse(readFileSync(values.teacher, 'utf8')));
   if (!(loaded.brain instanceof MlpBrain)) {
-    throw new Error('L\'insegnante deve essere una rete a strati');
+    throw new Error('The teacher must be a layered network');
   }
   teacher = loaded.brain;
   config = loaded.config;
   const maps = Array.from({ length: Number(values.maps) }, (_, i) => generateMap(deriveSeed(seed, 'imitation', i), config.world, config.map));
   demos = recordTeacher(teacher, maps, config);
-  console.log(`Behavior cloning: ${demos.length} decisioni dell'insegnante su ${maps.length} mappe`);
+  console.log(`Behavior cloning: ${demos.length} teacher decisions on ${maps.length} maps`);
 } else if (values.demos) {
   config = scenarioConfig(values.scenario as ScenarioId);
   demos = parseDemoFile(JSON.parse(readFileSync(values.demos, 'utf8')), config);
-  console.log(`Partite registrate: ${demos.length} decisioni`);
+  console.log(`Recorded games: ${demos.length} decisions`);
 } else {
-  throw new Error('Serve --teacher file.json oppure --demos partite.json');
+  throw new Error('Needs --teacher file.json or --demos games.json');
 }
 
 const counts = [0, 0, 0, 0, 0];
 demos.forEach((d) => (counts[d.action]! += 1));
-console.log(`Azioni nel dataset: ${['UP', 'DOWN', 'LEFT', 'RIGHT', 'IDLE'].map((a, i) => `${a} ${pct(counts[i]! / demos.length)}`).join(', ')}`);
+console.log(`Actions in the dataset: ${['UP', 'DOWN', 'LEFT', 'RIGHT', 'IDLE'].map((a, i) => `${a} ${pct(counts[i]! / demos.length)}`).join(', ')}`);
 
-// esempi di controllo, mai usati per allenare: altre partite dell'insegnante
+// holdout examples, never used for training: more games by the teacher
 const holdout = teacher
   ? recordTeacher(teacher, Array.from({ length: 10 }, (_, i) => generateMap(deriveSeed(seed, 'holdout', i), config.world, config.map)), config)
   : [];
 
 const unseen = testMaps(seed + 1000, Number(values['test-maps']), config);
 if (teacher) {
-  console.log(formatReport('insegnante          ', behaviorReport(teacher, unseen, config)));
+  console.log(formatReport('teacher             ', behaviorReport(teacher, unseen, config)));
 }
 
 const started = performance.now();
@@ -85,28 +85,28 @@ let trainer = new ImitationTrainer(demos, config, trainOptions);
 while (!trainer.done) {
   const report = trainer.train(10);
   if (report) {
-    console.log(`  epoca ${String(report.epoch).padStart(3)}: loss ${report.loss.toFixed(4)}, accuratezza ${pct(report.accuracy)}`);
+    console.log(`  epoch ${String(report.epoch).padStart(3)}: loss ${report.loss.toFixed(4)}, accuracy ${pct(report.accuracy)}`);
   }
 }
 const describe = (label: string): void => {
-  const extra = holdout.length > 0 ? `, accuratezza su partite nuove ${pct(accuracy(trainer.network, holdout))}` : '';
+  const extra = holdout.length > 0 ? `, accuracy on new games ${pct(accuracy(trainer.network, holdout))}` : '';
   console.log(`${formatReport(label, behaviorReport(trainer.brain(), unseen, config))}${extra}`);
 };
-describe('allievo (cloning)   ');
+describe('student (cloning)   ');
 
 const daggerRounds = teacher ? Number(values.dagger) : 0;
 for (let round = 1; round <= daggerRounds; round += 1) {
   const maps = Array.from({ length: Number(values.maps) }, (_, i) => generateMap(deriveSeed(seed, 'dagger', round, i), config.world, config.map));
   const added = recordDagger(teacher!.network, trainer.network, maps, config);
   demos = [...demos, ...added];
-  // si riparte dai pesi attuali e si allena su tutto il dataset aggregato
+  // restart from the current weights and train on the whole aggregated dataset
   trainer = new ImitationTrainer(demos, config, trainOptions, trainer.network);
   while (!trainer.done) {
     trainer.train(trainOptions.epochs);
   }
-  describe(`allievo (DAgger ${round})   `);
+  describe(`student (DAgger ${round})   `);
 }
-console.log(`Tempo di addestramento: ${((performance.now() - started) / 1000).toFixed(1)} s, ${demos.length} esempi finali`);
+console.log(`Training time: ${((performance.now() - started) / 1000).toFixed(1)} s, ${demos.length} final examples`);
 
 if (values.out) {
   const file = toGenomeFile(
@@ -114,7 +114,7 @@ if (values.out) {
     trainer.network.shape,
     {
       savedAt: new Date().toISOString(),
-      note: `imitation learning: ${values.teacher ? `insegnante ${values.teacher}, DAgger ${daggerRounds}` : `partite ${values.demos}`}`,
+      note: `imitation learning: ${values.teacher ? `teacher ${values.teacher}, DAgger ${daggerRounds}` : `games ${values.demos}`}`,
     },
     config.scenario,
     config.sensors.MEMORY,
@@ -122,5 +122,5 @@ if (values.out) {
   );
   mkdirSync(dirname(values.out), { recursive: true });
   writeFileSync(values.out, `${JSON.stringify(file)}\n`);
-  console.log(`Allievo salvato in ${values.out}`);
+  console.log(`Student saved to ${values.out}`);
 }

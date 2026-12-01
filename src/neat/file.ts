@@ -1,4 +1,4 @@
-/** Formato JSON dei genomi NEAT (stesso "deep-delve-genome", con kind = "neat"). */
+/** JSON format of NEAT genomes (same "deep-delve-genome", with kind = "neat"). */
 
 import { SCENARIOS, scenarioConfig, type MemoryMode, type ScenarioId, type SimConfig, type ViewMode } from '../config.ts';
 import { GENOME_FORMAT, GENOME_VERSION, type GenomeMeta } from '../sim/genomeFile.ts';
@@ -36,11 +36,11 @@ export function isNeatFile(data: unknown): boolean {
 export function parseNeatFile(data: unknown): { genome: NeatGenome; config: SimConfig; meta: GenomeMeta } {
   const file = data as Partial<NeatGenomeFile>;
   if (file.format !== GENOME_FORMAT || file.kind !== 'neat' || !file.neat) {
-    throw new Error('Non è un genoma NEAT');
+    throw new Error('Not a NEAT genome');
   }
   const scenario = file.scenario ?? 'classic';
   if (!(scenario in SCENARIOS)) {
-    throw new Error(`Scenario sconosciuto: ${String(scenario)}`);
+    throw new Error(`Unknown scenario: ${String(scenario)}`);
   }
   const base = scenarioConfig(scenario);
   const config: SimConfig = {
@@ -52,7 +52,7 @@ export function parseNeatFile(data: unknown): { genome: NeatGenome; config: SimC
   const okConn = (c: ConnGene): boolean =>
     Number.isInteger(c.innovation) && Number.isInteger(c.from) && Number.isInteger(c.to) && Number.isFinite(c.weight) && typeof c.enabled === 'boolean';
   if (!Array.isArray(g.nodes) || !Array.isArray(g.conns) || !g.nodes.every(okNode) || !g.conns.every(okConn)) {
-    throw new Error('Genoma NEAT non valido');
+    throw new Error('Invalid NEAT genome');
   }
   const genome: NeatGenome = {
     inputs: g.inputs,
@@ -60,6 +60,6 @@ export function parseNeatFile(data: unknown): { genome: NeatGenome; config: SimC
     nodes: g.nodes.map((n) => ({ ...n })),
     conns: g.conns.map((c) => ({ ...c })),
   };
-  compile(genome); // lancia un errore se ci sono cicli
+  compile(genome); // throws an error if there are cycles
   return { genome, config, meta: file.meta ?? {} };
 }

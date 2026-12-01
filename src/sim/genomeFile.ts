@@ -1,6 +1,6 @@
 /**
- * Formato JSON per salvare e caricare un genoma (DESIGN.md §6.3), così un
- * nano si può riprodurre, confrontare e condividere.
+ * JSON format to save and load a genome (DESIGN.md §6.3), so a dwarf can be
+ * reproduced, compared and shared.
  */
 
 import { BRAIN_SHAPE, SCENARIOS, scenarioConfig, type MemoryMode, type ScenarioId, type SimConfig, type ViewMode } from '../config.ts';
@@ -22,11 +22,11 @@ export interface GenomeMeta {
 export interface GenomeFile {
   readonly format: typeof GENOME_FORMAT;
   readonly version: number;
-  /** Scenario per cui il genoma è stato evoluto (assente nei file dell'alpha = classic). */
+  /** Scenario the genome was evolved for (absent in the alpha files = classic). */
   readonly scenario?: ScenarioId;
-  /** Memoria usata (se diversa da quella dello scenario cambia la forma della rete). */
+  /** Memory used (if it differs from the scenario's, the network shape changes). */
   readonly memory?: MemoryMode;
-  /** Vista usata (fase 5); assente = quella dello scenario. */
+  /** View used (phase 5); absent = the scenario's. */
   readonly view?: ViewMode;
   readonly shape: NetworkShape;
   readonly genome: number[];
@@ -35,7 +35,7 @@ export interface GenomeFile {
 
 export interface LoadedGenome {
   readonly scenario: ScenarioId;
-  /** Configurazione dello scenario con la memoria del file: quella con cui il genoma va giocato. */
+  /** The scenario's configuration with the file's memory: the one the genome must be played with. */
   readonly config: SimConfig;
   readonly genome: Float64Array;
   readonly shape: NetworkShape;
@@ -64,17 +64,17 @@ export function toGenomeFile(
 
 const ACTIVATION_NAMES: readonly string[] = ['tanh', 'sigmoid', 'relu', 'linear'];
 
-/** Valida un oggetto letto da JSON; lancia un errore leggibile se non è un genoma valido. */
+/** Validates an object read from JSON; throws a readable error if it is not a valid genome. */
 export function parseGenomeFile(data: unknown): LoadedGenome {
   if (!data || typeof data !== 'object') {
-    throw new Error('Il file non contiene un oggetto JSON');
+    throw new Error('The file does not contain a JSON object');
   }
   const file = data as Partial<GenomeFile>;
   if (file.format !== GENOME_FORMAT) {
-    throw new Error(`Formato sconosciuto: atteso "${GENOME_FORMAT}"`);
+    throw new Error(`Unknown format: expected "${GENOME_FORMAT}"`);
   }
   if (file.version !== GENOME_VERSION) {
-    throw new Error(`Versione ${String(file.version)} non supportata (attesa ${GENOME_VERSION})`);
+    throw new Error(`Version ${String(file.version)} not supported (expected ${GENOME_VERSION})`);
   }
   const shape = file.shape;
   if (
@@ -85,42 +85,42 @@ export function parseGenomeFile(data: unknown): LoadedGenome {
     !shape.activations.every((a) => ACTIVATION_NAMES.includes(a)) ||
     shape.activations.length !== shape.sizes.length - 1
   ) {
-    throw new Error('Forma della rete non valida');
+    throw new Error('Invalid network shape');
   }
   if (!Array.isArray(file.genome) || !file.genome.every((v) => typeof v === 'number' && Number.isFinite(v))) {
-    throw new Error('Il genoma deve essere un array di numeri finiti');
+    throw new Error('The genome must be an array of finite numbers');
   }
   const cleanShape: NetworkShape = {
     sizes: [...shape.sizes],
     activations: shape.activations.map((a) => a as ActivationName),
   };
   if (file.genome.length !== parameterCount(cleanShape)) {
-    throw new Error(`Il genoma ha ${file.genome.length} parametri, la forma ne richiede ${parameterCount(cleanShape)}`);
+    throw new Error(`The genome has ${file.genome.length} parameters, the shape requires ${parameterCount(cleanShape)}`);
   }
   const scenario = file.scenario ?? 'classic';
   if (!(scenario in SCENARIOS)) {
-    throw new Error(`Scenario sconosciuto: ${String(scenario)}`);
+    throw new Error(`Unknown scenario: ${String(scenario)}`);
   }
   const base = scenarioConfig(scenario);
   const memory = file.memory ?? base.sensors.MEMORY;
   if (!['none', 'action', 'hidden'].includes(memory)) {
-    throw new Error(`Memoria sconosciuta: ${String(memory)}`);
+    throw new Error(`Unknown memory: ${String(memory)}`);
   }
   const view = file.view ?? base.sensors.VIEW;
   if (!['grid3', 'grid5', 'rays'].includes(view)) {
-    throw new Error(`Vista sconosciuta: ${String(view)}`);
+    throw new Error(`Unknown view: ${String(view)}`);
   }
   const config: SimConfig = { ...base, sensors: { ...base.sensors, MEMORY: memory, VIEW: view } };
   const expected = brainShape(config);
   if (!sameShape(cleanShape, expected)) {
     throw new Error(
-      `La rete del file è [${cleanShape.sizes.join(', ')}], lo scenario "${scenario}" con memoria "${memory}" richiede [${expected.sizes.join(', ')}]`,
+      `The file's network is [${cleanShape.sizes.join(', ')}], scenario "${scenario}" with memory "${memory}" requires [${expected.sizes.join(', ')}]`,
     );
   }
   return { scenario, config, genome: Float64Array.from(file.genome), shape: cleanShape, meta: file.meta ?? {} };
 }
 
-/** true se la forma coincide con quella del cervello attuale. */
+/** true if the shape matches the current brain's. */
 export function sameShape(a: NetworkShape, b: NetworkShape): boolean {
   return (
     a.sizes.length === b.sizes.length &&

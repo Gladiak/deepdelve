@@ -1,15 +1,15 @@
 /**
- * Cervello visibile (DESIGN.md §6.2): il grafo della rete del nano selezionato.
+ * Visible brain (DESIGN.md §6.2): the network graph of the selected dwarf.
  *
- *   - colore del nodo = attivazione corrente (caldo positivo, freddo negativo)
- *   - archi: colore = segno, spessore e opacità = intensità
- *       "pesi"       → il valore del peso w
- *       "contributi" → w · a_in, cioè quanto quel peso sta spingendo *adesso*
- *                      il neurone di arrivo: è la vista che spiega la scelta
- *   - l'azione scelta (argmax dell'output) è cerchiata
+ *   - node color = current activation (warm positive, cool negative)
+ *   - edges: color = sign, thickness and opacity = magnitude
+ *       "weights"       → the value of the weight w
+ *       "contributions" → w · a_in, i.e. how hard that weight is pushing the
+ *                         target neuron *right now*: the view that explains the choice
+ *   - the chosen action (argmax of the output) is circled
  *
- * Disegna sia le reti a strati fissi (MLP) sia i grafi a topologia libera
- * (NEAT, fase 5): in entrambi i casi diventano nodi in colonne + archi pesati.
+ * Draws both fixed-layer networks (MLP) and free-topology graphs
+ * (NEAT, phase 5): in both cases they become nodes in columns + weighted edges.
  */
 
 import type { BrainTrace } from '../agent/brain.ts';
@@ -20,10 +20,10 @@ import { cssVar, pointerPosition, setupCanvas, signedColor } from './canvas.ts';
 export type EdgeMode = 'weights' | 'contributions';
 
 export interface BrainSnapshot {
-  /** Etichette degli input (sensori + memoria). */
+  /** Input labels (sensors + memory). */
   readonly labels: readonly string[];
   readonly outputLabels: readonly string[];
-  /** Senza attivazioni (prima del primo tick) i nodi restano neutri. */
+  /** Without activations (before the first tick) the nodes stay neutral. */
   readonly trace: BrainTrace | { readonly kind: 'idle'; readonly network: Network };
   readonly chosen: number | null;
 }
@@ -93,7 +93,7 @@ export class BrainView {
     this.redraw();
   }
 
-  /** Altezza adatta al numero di input: righe più fitte quando sono tanti. */
+  /** Height fitted to the number of inputs: tighter rows when there are many. */
   private resize(inputs: number): CanvasRenderingContext2D {
     const row = inputs <= 36 ? 15.5 : Math.max(9, 560 / inputs);
     const height = Math.ceil(TOP * 2 + inputs * row);
@@ -105,7 +105,7 @@ export class BrainView {
   }
 
   // -------------------------------------------------------------------------
-  // Dal cervello a nodi e archi
+  // From brain to nodes and edges
   // -------------------------------------------------------------------------
 
   private buildGraph(snapshot: BrainSnapshot): void {
@@ -184,7 +184,7 @@ export class BrainView {
   }
 
   // -------------------------------------------------------------------------
-  // Disegno
+  // Drawing
   // -------------------------------------------------------------------------
 
   private redraw(): void {
@@ -194,7 +194,7 @@ export class BrainView {
     if (!snapshot || this.nodes.length === 0) {
       ctx.fillStyle = cssVar('--muted', '#888');
       ctx.font = '13px system-ui, sans-serif';
-      ctx.fillText('Nessun nano selezionato', 20, 30);
+      ctx.fillText('No dwarf selected', 20, 30);
       return;
     }
     const pos = cssVar('--pos', '#e8743b');
@@ -204,7 +204,7 @@ export class BrainView {
     const line = cssVar('--line', '#444');
     const accent = cssVar('--accent', '#3fb6e8');
 
-    // --- archi ---
+    // --- edges ---
     const valueOf = (e: GraphEdge): number =>
       this.mode === 'contributions' && e.from.value !== undefined ? e.weight * e.from.value : e.weight;
     const maxByTarget = new Map<number, number>();
@@ -227,7 +227,7 @@ export class BrainView {
       ctx.beginPath();
       ctx.moveTo(e.from.x + e.from.r, e.from.y);
       if (e.to.column <= e.from.column) {
-        // arco "all'indietro" o nella stessa colonna (possibile nei grafi NEAT): curva
+        // "backward" edge or within the same column (possible in NEAT graphs): curve
         ctx.quadraticCurveTo((e.from.x + e.to.x) / 2 + 30, (e.from.y + e.to.y) / 2 - 30, e.to.x - e.to.r, e.to.y);
       } else {
         ctx.lineTo(e.to.x - e.to.r, e.to.y);
@@ -235,7 +235,7 @@ export class BrainView {
       ctx.stroke();
     }
 
-    // --- nodi ---
+    // --- nodes ---
     const outputs = this.nodes.filter((n) => n.role === 'output');
     const outputMax = Math.max(1e-9, ...outputs.map((n) => Math.abs(n.value ?? 0)));
     const inputFont = Math.max(7.5, Math.min(10.5, (this.nodes.find((n) => n.role === 'input')?.r ?? 5) * 2 + 0.5));
@@ -273,7 +273,7 @@ export class BrainView {
       }
     }
 
-    // intestazioni delle colonne
+    // column headers
     ctx.fillStyle = muted;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
@@ -282,7 +282,7 @@ export class BrainView {
     for (let c = 0; c < columns; c += 1) {
       const n = this.nodes.find((node) => node.column === c);
       if (n) {
-        ctx.fillText(c === 0 ? 'input' : c === columns - 1 ? 'azioni' : columns === 3 ? 'nascosto' : '', n.x, 11);
+        ctx.fillText(c === 0 ? 'input' : c === columns - 1 ? 'actions' : columns === 3 ? 'hidden' : '', n.x, 11);
       }
     }
   }
@@ -293,12 +293,12 @@ export class BrainView {
       case 'input':
         return `input ${node.label}${value}`;
       case 'output':
-        return `azione ${node.label}${value}`;
+        return `action ${node.label}${value}`;
       case 'bias':
-        return 'bias (sempre 1)';
+        return 'bias (always 1)';
       default: {
         const incoming = this.edges.filter((e) => e.to === node).length;
-        return `neurone ${node.label}${value} · ${incoming} archi in ingresso`;
+        return `neuron ${node.label}${value} · ${incoming} incoming edges`;
       }
     }
   }

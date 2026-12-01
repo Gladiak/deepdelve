@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -14,46 +14,46 @@
       </div>
       <label class="scenario">Scenario
         <select id="scenario">
-          <option value="classic">Classico</option>
-          <option value="deep">Profondo</option>
+          <option value="classic">Classic</option>
+          <option value="deep">Deep</option>
         </select>
       </label>
-      <nav class="tabs" role="tablist" aria-label="Modalità">
-        <button class="tab" role="tab" data-mode="evolve" aria-selected="true">Evoluzione</button>
-        <button class="tab" role="tab" data-mode="champion" aria-selected="false">Campione</button>
-        <button class="tab" role="tab" data-mode="manual" aria-selected="false">Gioca</button>
+      <nav class="tabs" role="tablist" aria-label="Mode">
+        <button class="tab" role="tab" data-mode="evolve" aria-selected="true">Evolve</button>
+        <button class="tab" role="tab" data-mode="champion" aria-selected="false">Champion</button>
+        <button class="tab" role="tab" data-mode="manual" aria-selected="false">Play</button>
       </nav>
     </header>
 
     <main class="layout">
       <section class="panel mine-panel">
         <div class="panel-head">
-          <h2 id="mine-title">Miniera</h2>
+          <h2 id="mine-title">Mine</h2>
           <span class="muted" id="mine-sub"></span>
         </div>
-        <canvas id="mine" aria-label="Miniera"></canvas>
+        <canvas id="mine" aria-label="Mine"></canvas>
 
         <div class="controls" data-show="evolve champion">
           <button id="play" class="primary">▶ Play</button>
-          <button id="step" title="Avanza di un tick">Passo</button>
-          <label class="speed">Velocità
-            <input type="range" id="speed" min="0" max="7" value="4" />
+          <button id="step" title="Advance one tick">Step</button>
+          <label class="speed">Speed
+            <input type="range" id="speed" min="0" max="7" value="3" />
             <span id="speed-label" class="num"></span>
           </label>
-          <button id="save" title="Scarica il genoma del nano selezionato">Salva JSON</button>
+          <button id="save" title="Download the selected dwarf's genome">Save JSON</button>
         </div>
 
         <div class="controls" data-show="evolve">
-          <label>Algoritmo
+          <label>Algorithm
             <select id="algorithm">
-              <option value="mlp">Rete a strati</option>
+              <option value="mlp">Layered network</option>
               <option value="neat">NEAT</option>
             </select>
           </label>
-          <label>Seed run <input id="run-seed" type="number" min="0" value="1" /></label>
-          <button id="reset">Nuova run</button>
-          <label class="check"><input type="checkbox" id="auto" checked /> Continua da sola</label>
-          <button id="next-gen" title="Valuta una generazione e mostra i migliori">+1 gen</button>
+          <label>Run seed <input id="run-seed" type="number" min="0" value="1" /></label>
+          <button id="reset">New run</button>
+          <label class="check"><input type="checkbox" id="auto" checked /> Keep going</label>
+          <button id="next-gen" title="Evaluate one generation and show the best">+1 gen</button>
           <label>Turbo
             <select id="turbo-n">
               <option>10</option>
@@ -67,24 +67,24 @@
         </div>
 
         <div class="controls" data-show="champion">
-          <label>Seed mappa <input id="map-seed" type="number" min="0" value="1" /></label>
-          <button id="new-map">Nuova mappa</button>
-          <label>Genoma <select id="bundled"></select></label>
-          <label class="check" title="Tutti i nani nella stessa miniera, a contendersi l'oro"><input type="checkbox" id="arena" /> Stessa miniera</label>
-          <label class="file">Carica JSON <input type="file" id="load-file" accept=".json,application/json" /></label>
+          <label>Map seed <input id="map-seed" type="number" min="0" value="1" /></label>
+          <button id="new-map">New map</button>
+          <label>Genome <select id="bundled"></select></label>
+          <label class="check" title="All dwarves in the same mine, competing for the gold"><input type="checkbox" id="arena" /> Same mine</label>
+          <label class="file">Load JSON <input type="file" id="load-file" accept=".json,application/json" /></label>
         </div>
 
         <div class="controls" data-show="manual">
-          <label>Seed mappa <input id="manual-seed" type="number" min="0" value="1" /></label>
-          <button id="manual-new">Nuova mappa</button>
-          <span class="muted small">Frecce o WASD: muovi e scava · Spazio: fermo · R: ricomincia</span>
+          <label>Map seed <input id="manual-seed" type="number" min="0" value="1" /></label>
+          <button id="manual-new">New map</button>
+          <span class="muted small">Arrows or WASD: move and dig · Space: stay still · R: restart</span>
         </div>
         <div class="controls" data-show="manual">
-          <button id="record" aria-pressed="false" title="Registra le tue mosse per insegnarle a una rete">● Registra</button>
-          <span class="num" id="demo-count">0 mosse</span>
-          <button id="train-student" title="Addestra con la backpropagation una rete che imita le tue mosse">Addestra allievo</button>
-          <button id="save-demos">Salva partite</button>
-          <label class="file">Carica partite <input type="file" id="load-demos" accept=".json,application/json" /></label>
+          <button id="record" aria-pressed="false" title="Record your moves to teach them to a network">● Record</button>
+          <span class="num" id="demo-count">0 moves</span>
+          <button id="train-student" title="Train, with backpropagation, a network that imitates your moves">Train student</button>
+          <button id="save-demos">Save games</button>
+          <label class="file">Load games <input type="file" id="load-demos" accept=".json,application/json" /></label>
         </div>
 
         <div class="stats" id="dwarf-stats"></div>
@@ -94,23 +94,23 @@
 
       <section class="panel brain-panel">
         <div class="panel-head">
-          <h2>Cervello</h2>
-          <div class="segmented" role="group" aria-label="Archi">
-            <button data-edges="contributions" aria-pressed="true" title="peso × attivazione in ingresso: cosa spinge la decisione adesso">contributi</button>
-            <button data-edges="weights" aria-pressed="false" title="il valore dei pesi">pesi</button>
+          <h2>Brain</h2>
+          <div class="segmented" role="group" aria-label="Edges">
+            <button data-edges="contributions" aria-pressed="true" title="weight × incoming activation: what is driving the decision right now">contributions</button>
+            <button data-edges="weights" aria-pressed="false" title="the value of the weights">weights</button>
           </div>
         </div>
         <p class="muted small" id="brain-sub"></p>
-        <canvas id="brain" aria-label="Rete neurale del nano selezionato"></canvas>
+        <canvas id="brain" aria-label="Neural network of the selected dwarf"></canvas>
         <p class="small hover-info" id="brain-info">&nbsp;</p>
       </section>
 
       <section class="panel chart-panel">
         <div class="panel-head">
-          <h2>Fitness per generazione</h2>
+          <h2>Fitness per generation</h2>
           <span class="muted" id="chart-sub"></span>
         </div>
-        <canvas id="chart" aria-label="Grafico della fitness"></canvas>
+        <canvas id="chart" aria-label="Fitness chart"></canvas>
         <dl class="summary" id="gen-summary"></dl>
       </section>
     </main>

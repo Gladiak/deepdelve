@@ -1,14 +1,14 @@
 /**
- * Punto d'ingresso del browser: collega simulazione, Worker e pannelli.
+ * Browser entry point: wires together simulation, Worker and panels.
  *
- * Tre modalità, in ognuno dei due scenari (classico e profondo):
- *   - Evoluzione: il Worker evolve la popolazione; qui si rigiocano i 10
- *     migliori dell'ultima generazione sulla prima delle sue mappe
- *   - Campione: un genoma caricato (o il campione dello scenario) su una mappa
- *     a scelta, confrontato con i migliori dell'evoluzione in corso, ognuno
- *     da solo o tutti nella stessa miniera
- *   - Gioca: il nano si guida da tastiera; il pannello del cervello mostra
- *     cosa farebbe il campione nella stessa situazione
+ * Three modes, in each of the two scenarios (classic and deep):
+ *   - Evolve: the Worker evolves the population; here the 10 best of the
+ *     latest generation are replayed on the first of its maps
+ *   - Champion: a loaded genome (or the scenario's champion) on a map of your
+ *     choice, compared with the best of the ongoing evolution, each one on
+ *     its own or all in the same mine
+ *   - Play: you steer the dwarf with the keyboard; the brain panel shows
+ *     what the champion would do in the same situation
  */
 
 import packageJson from '../package.json';
@@ -23,7 +23,7 @@ import { computeFitness } from './evo/fitness.ts';
 import type { GenerationStats } from './evo/population.ts';
 import { encode } from './nn/network.ts';
 import { loadBrain } from './sim/brainFile.ts';
-import { genomeName } from './sim/catalog.ts';
+import { DEFAULT_CHAMPIONS, genomeName } from './sim/catalog.ts';
 import { episodeStats, Match } from './sim/evaluate.ts';
 import { toGenomeFile, type GenomeMeta } from './sim/genomeFile.ts';
 import type { Algorithm, TopGenome, WorkerRequest, WorkerResponse } from './sim/protocol.ts';
@@ -36,7 +36,7 @@ import { createWorld, isOver, stepWorld, type DeathCause, type Dwarf, type World
 
 type Mode = 'evolve' | 'champion' | 'manual';
 
-const SPEEDS = [1, 2, 5, 10, 20, 50, 100, 250]; // tick al secondo
+const SPEEDS = [1, 2, 5, 10, 20, 50, 100, 250]; // ticks per second
 const TOP_COUNT = 10;
 const ARENA_COLORS = ['#3fb6e8', '#e8743b', '#9be86a', '#d36be8', '#f4c430'];
 
@@ -47,7 +47,7 @@ const ARENA_COLORS = ['#3fb6e8', '#e8743b', '#9be86a', '#d36be8', '#f4c430'];
 function $<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) {
-    throw new Error(`Elemento #${id} mancante`);
+    throw new Error(`Missing element #${id}`);
   }
   return el as T;
 }
@@ -98,12 +98,12 @@ const brainView = new BrainView($<HTMLCanvasElement>('brain'), (text) => {
 const chart = new FitnessChart($<HTMLCanvasElement>('chart'));
 
 // ---------------------------------------------------------------------------
-// Campioni
+// Champions
 // ---------------------------------------------------------------------------
 
 interface Champion {
   readonly name: string;
-  /** JSON originale: ogni partita crea il suo cervello (la memoria è per-nano). */
+  /** Original JSON: every match builds its own brain (memory is per-dwarf). */
   readonly file: unknown;
   readonly config: SimConfig;
   readonly meta: GenomeMeta;
@@ -119,20 +119,31 @@ function championBrain(champion: Champion): Brain {
 }
 
 /**
- * Tutti i genomi in `genomes/` sono inclusi nella pagina (Vite li importa al
- * build). Il nome mostrato viene dalla nota del file o dal nome del file.
+ * Every genome in `genomes/` is bundled into the page (Vite imports them at
+ * build time). The displayed name comes from the catalog or the file name.
  */
 const BUNDLED_FILES = import.meta.glob<unknown>('../genomes/*.json', { eager: true, import: 'default' });
 
-const BUNDLED: Champion[] = Object.entries(BUNDLED_FILES)
-  .map(([path, data]) => {
-    return championFrom(genomeName(path), data);
-  })
-  .sort((a, b) => (a.name < b.name ? -1 : 1));
+const fileId = (path: string): string => path.replace(/^.*\//, '').replace(/\.json$/, '');
+
+const BUNDLED_ENTRIES = Object.entries(BUNDLED_FILES)
+  .map(([path, data]) => ({ id: fileId(path), champion: championFrom(genomeName(path), data) }))
+  .sort((a, b) => (a.champion.name < b.champion.name ? -1 : 1));
+
+const BUNDLED: Champion[] = BUNDLED_ENTRIES.map((e) => e.champion);
+
+/** The default champions are looked up by file id, not by (translatable) display name. */
+const bundledById = (id: string): Champion => {
+  const entry = BUNDLED_ENTRIES.find((e) => e.id === id);
+  if (!entry) {
+    throw new Error(`Missing bundled genome genomes/${id}.json`);
+  }
+  return entry.champion;
+};
 
 const BUILT_IN: Record<ScenarioId, Champion> = {
-  classic: BUNDLED.find((c) => c.name.startsWith('Campione alpha'))!,
-  deep: BUNDLED.find((c) => c.name.startsWith('Campione profondo'))!,
+  classic: bundledById(DEFAULT_CHAMPIONS.classic),
+  deep: bundledById(DEFAULT_CHAMPIONS.deep),
 };
 
 function fillBundled(): void {
@@ -145,7 +156,7 @@ function fillBundled(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Stato
+// State
 // ---------------------------------------------------------------------------
 
 const state = {
@@ -153,9 +164,9 @@ const state = {
   algorithm: 'mlp' as Algorithm,
   mode: 'evolve' as Mode,
   playing: true,
-  speedIndex: 4,
+  speedIndex: 3,
   dirty: true,
-  // evoluzione
+  // evolution
   runSeed: 1,
   awaitingReady: true,
   workerBusy: false,
@@ -164,13 +175,13 @@ const state = {
   lastTop: [] as readonly TopGenome[],
   evolveReplay: null as Replay | null,
   evolveSelected: 0,
-  // campione
+  // champion
   champion: BUILT_IN.classic,
   championReplay: null as Replay | null,
   championSelected: 0,
-  // gioco manuale
+  // manual play
   manualWorld: null as World | null,
-  /** Il campione "ombra" che pensa insieme al giocatore, e la sua ultima idea. */
+  /** The "shadow" champion that thinks alongside the player, and its latest idea. */
   shadow: null as Brain | null,
   shadowDecision: null as Decision | null,
   // imitation learning
@@ -217,14 +228,14 @@ worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       if (ui.auto.checked) {
         state.playing = true;
       }
-      setMessage(message.stopped ? `Turbo interrotto alla generazione ${message.stats.generation}.` : '');
+      setMessage(message.stopped ? `Turbo stopped at generation ${message.stats.generation}.` : '');
       updateControls();
       renderChart();
       state.dirty = true;
       break;
     case 'error':
       state.workerBusy = false;
-      setMessage(`Errore nel Worker: ${message.message}`, true);
+      setMessage(`Worker error: ${message.message}`, true);
       updateControls();
       break;
   }
@@ -254,7 +265,7 @@ function requestGenerations(count: number): void {
 }
 
 // ---------------------------------------------------------------------------
-// Repliche
+// Replays
 // ---------------------------------------------------------------------------
 
 function brainFromTop(top: TopGenome, cfg: SimConfig): Brain {
@@ -279,10 +290,10 @@ function buildChampionReplay(): Replay {
   const contestants: Array<{ label: string; brain: Brain; sensors: SimConfig['sensors']; fitness?: number }> = [
     { label: state.champion.name, brain: championBrain(state.champion), sensors: cfg.sensors },
   ];
-  // i migliori dell'evoluzione in corso, se è dello stesso scenario
+  // the best of the ongoing evolution, if it is in the same scenario
   if (state.lastStats && cfg.scenario === state.scenario) {
     state.lastTop.slice(0, 3).forEach((t, i) => {
-      // i genomi dell'evoluzione usano i sensori dello scenario, non quelli del campione
+      // evolved genomes use the scenario's sensors, not the champion's
       const evoConfig = config();
       contestants.push({ label: `Gen ${state.lastStats!.generation} #${i + 1}`, brain: brainFromTop(t, evoConfig), sensors: evoConfig.sensors, fitness: t.fitness });
     });
@@ -339,7 +350,7 @@ function restartChampion(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Gioco manuale
+// Manual play
 // ---------------------------------------------------------------------------
 
 function startManual(): void {
@@ -352,7 +363,7 @@ function startManual(): void {
   state.dirty = true;
 }
 
-/** Il campione "ombra" guarda la situazione del giocatore e decide cosa farebbe (una volta per tick). */
+/** The "shadow" champion looks at the player's situation and decides what it would do (once per tick). */
 function thinkShadow(): void {
   const world = state.manualWorld;
   const dwarf = world?.dwarves[0];
@@ -388,7 +399,7 @@ window.addEventListener('keydown', (event) => {
     const index = ACTIONS.indexOf(action);
     const dwarf = state.manualWorld.dwarves[0]!;
     if (state.recording && dwarf.alive) {
-      // l'input che la rete vedrebbe adesso, e la mossa che hai scelto tu
+      // the input the network would see now, and the move you chose
       const input = demoInput(readSensors(state.manualWorld, dwarf, config().sensors), state.previousAction, config().sensors.MEMORY);
       state.demos.push({ input: Array.from(input), action: index });
       updateDemoControls();
@@ -431,16 +442,16 @@ function renderMine(): void {
       collapses: collapsesOf(world),
       collapseRadius: world.config.COLLAPSE_RADIUS,
     });
-    ui.mineTitle.textContent = `Gioca · ${SCENARIOS[state.scenario].name}`;
-    ui.mineSub.textContent = `mappa seed ${world.mapSeed} · tick ${world.tick}`;
+    ui.mineTitle.textContent = `Play · ${SCENARIOS[state.scenario].name}`;
+    ui.mineSub.textContent = `map seed ${world.mapSeed} · tick ${world.tick}`;
     return;
   }
 
   const replay = currentReplay();
   const entry = selectedEntry();
   if (!replay || !entry) {
-    ui.mineTitle.textContent = state.mode === 'evolve' ? 'Evoluzione' : 'Campione';
-    ui.mineSub.textContent = 'in attesa della prima generazione…';
+    ui.mineTitle.textContent = state.mode === 'evolve' ? 'Evolve' : 'Champion';
+    ui.mineSub.textContent = 'waiting for the first generation…';
     return;
   }
   const selected = entryDwarf(entry);
@@ -470,12 +481,12 @@ function renderMine(): void {
     collapses: collapsesOf(world),
     collapseRadius: world.config.COLLAPSE_RADIUS,
   });
-  const where = `${SCENARIOS[entry.match.config.scenario].name} · mappa seed ${replay.map.seed} · tick ${replay.tick}`;
+  const where = `${SCENARIOS[entry.match.config.scenario].name} · map seed ${replay.map.seed} · tick ${replay.tick}`;
   if (state.mode === 'evolve') {
-    ui.mineTitle.textContent = `Generazione ${state.lastStats?.generation ?? 0}`;
-    ui.mineSub.textContent = `i ${replay.entries.length} migliori · ${where}`;
+    ui.mineTitle.textContent = `Generation ${state.lastStats?.generation ?? 0}`;
+    ui.mineSub.textContent = `the ${replay.entries.length} best · ${where}`;
   } else {
-    ui.mineTitle.textContent = replay.shared ? 'Arena' : 'Campione';
+    ui.mineTitle.textContent = replay.shared ? 'Arena' : 'Champion';
     ui.mineSub.textContent = where;
   }
 }
@@ -485,7 +496,7 @@ function statTile(label: string, value: string, bar?: number): string {
   return `<div class="stat"><span class="k">${label}</span><span class="v">${value}</span>${barHtml}</div>`;
 }
 
-const DEATH_TEXT: Record<DeathCause, string> = { energia: 'sfinito', annegato: 'annegato', crollo: 'sepolto' };
+const DEATH_TEXT: Record<DeathCause, string> = { energy: 'exhausted', drowned: 'drowned', collapse: 'buried' };
 
 let lastStatsHtml = '';
 function renderStats(): void {
@@ -507,11 +518,11 @@ function renderStats(): void {
   if (dwarf) {
     const fitness = computeFitness(episodeStats(dwarf), cfg.fitness);
     html = [
-      statTile('Energia', dwarf.alive ? dwarf.energy.toFixed(1) : DEATH_TEXT[dwarf.deathCause ?? 'energia'], dwarf.energy / cfg.world.START_ENERGY),
-      statTile('Oro', String(dwarf.gold)),
-      statTile('Esplorate', String(dwarf.uniqueVisited)),
-      statTile('Funghi', String(dwarf.mushroomsEaten)),
-      statTile('Tick fermo', String(dwarf.idleTicks)),
+      statTile('Energy', dwarf.alive ? dwarf.energy.toFixed(1) : DEATH_TEXT[dwarf.deathCause ?? 'energy'], dwarf.energy / cfg.world.START_ENERGY),
+      statTile('Gold', String(dwarf.gold)),
+      statTile('Explored', String(dwarf.uniqueVisited)),
+      statTile('Mushrooms', String(dwarf.mushroomsEaten)),
+      statTile('Idle ticks', String(dwarf.idleTicks)),
       statTile('Fitness', fitness.toFixed(1)),
       statTile('Tick', `${tick}/${cfg.world.MAX_TICKS}`),
     ].join('');
@@ -533,7 +544,7 @@ function renderRoster(): void {
         const pressed = i === selectedIndex();
         const dot = replay.shared ? `<span style="color:${ARENA_COLORS[i % ARENA_COLORS.length]}">●</span> ` : '';
         const fit = entry.evaluatedFitness === undefined ? '' : ` <span class="muted">${entry.evaluatedFitness.toFixed(1)}</span>`;
-        const cause = d.alive ? '' : ` <span class="muted">${DEATH_TEXT[d.deathCause ?? 'energia']}</span>`;
+        const cause = d.alive ? '' : ` <span class="muted">${DEATH_TEXT[d.deathCause ?? 'energy']}</span>`;
         return `<li><button data-index="${i}" aria-pressed="${pressed}"><span class="${d.alive ? '' : 'dead'}">${dot}${escapeHtml(entry.label)}${fit}</span><span>${cause} <span class="gold">◆${d.gold}</span></span></button></li>`;
       })
       .join('');
@@ -558,15 +569,17 @@ function snapshotOf(brain: Brain, decision: Decision | null): BrainSnapshot | nu
 }
 
 const OUTCOME_TEXT: Record<string, string> = {
-  move: 'si sposta',
-  eat: 'mangia un fungo',
-  swim: 'nuota',
-  dig: 'scava',
-  'dig-gold': 'scava oro!',
-  'dig-unstable': 'scava roccia instabile: crollerà!',
-  bump: 'sbatte contro il bedrock',
-  idle: 'resta fermo',
-  dead: 'morto',
+  move: 'moves',
+  eat: 'eats a mushroom',
+  swim: 'swims',
+  gas: 'is in gas!',
+  exit: 'takes the ladder!',
+  dig: 'digs',
+  'dig-gold': 'digs gold!',
+  'dig-unstable': 'digs unstable rock!',
+  bump: 'bumps into bedrock',
+  idle: 'stays still',
+  dead: 'dead',
 };
 
 function renderBrain(): void {
@@ -576,7 +589,7 @@ function renderBrain(): void {
     if (state.shadow) {
       snapshot = snapshotOf(state.shadow, state.shadowDecision);
       const champion = BUILT_IN[state.scenario];
-      subtitle = state.shadowDecision ? `${champion.name}, al tuo posto, sceglierebbe ${state.shadowDecision.action}` : `${champion.name} osserva`;
+      subtitle = state.shadowDecision ? `${champion.name}, in your place, would choose ${state.shadowDecision.action}` : `${champion.name} is watching`;
     }
   } else {
     const entry = selectedEntry();
@@ -586,7 +599,7 @@ function renderBrain(): void {
       snapshot = snapshotOf(brain, last?.decision ?? null);
       subtitle = last
         ? `${entry.label} · tick ${last.tick}: ${last.decision.action} → ${OUTCOME_TEXT[last.outcome] ?? last.outcome}`
-        : `${entry.label} · in attesa del primo tick`;
+        : `${entry.label} · waiting for the first tick`;
     }
   }
   ui.brainSub.textContent = subtitle;
@@ -596,31 +609,31 @@ function renderBrain(): void {
 function renderChart(): void {
   chart.render(state.history);
   const s = state.lastStats;
-  ui.chartSub.textContent = `${SCENARIOS[state.scenario].name} · ${state.algorithm === 'neat' ? 'NEAT' : 'rete a strati'} · seed run ${state.runSeed}`;
+  ui.chartSub.textContent = `${SCENARIOS[state.scenario].name} · ${state.algorithm === 'neat' ? 'NEAT' : 'layered network'} · run seed ${state.runSeed}`;
   if (!s) {
     ui.summary.innerHTML = '';
     return;
   }
   const item = (k: string, v: string): string => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
   ui.summary.innerHTML = [
-    item('Generazione', String(s.generation)),
+    item('Generation', String(s.generation)),
     item('Max', s.max.toFixed(1)),
-    item('Media', s.mean.toFixed(1)),
-    item('Mediana', s.median.toFixed(1)),
-    item('Oro (migliore)', s.bestGold.toFixed(2)),
-    item('Oro (media)', s.meanGold.toFixed(2)),
+    item('Mean', s.mean.toFixed(1)),
+    item('Median', s.median.toFixed(1)),
+    item('Gold (best)', s.bestGold.toFixed(2)),
+    item('Gold (mean)', s.meanGold.toFixed(2)),
     ...('species' in s
       ? [
-          item('Specie', String((s as NeatGenerationStats).species)),
-          item('Neuroni nascosti', String((s as NeatGenerationStats).bestHidden)),
-          item('Connessioni', String((s as NeatGenerationStats).bestConnections)),
+          item('Species', String((s as NeatGenerationStats).species)),
+          item('Hidden neurons', String((s as NeatGenerationStats).bestHidden)),
+          item('Connections', String((s as NeatGenerationStats).bestConnections)),
         ]
       : []),
   ].join('');
 }
 
 // ---------------------------------------------------------------------------
-// Controlli
+// Controls
 // ---------------------------------------------------------------------------
 
 function setMode(mode: Mode): void {
@@ -659,7 +672,7 @@ function setScenario(scenario: ScenarioId): void {
 }
 
 function updateControls(): void {
-  ui.play.textContent = state.playing ? '❚❚ Pausa' : '▶ Play';
+  ui.play.textContent = state.playing ? '❚❚ Pause' : '▶ Play';
   ui.speedLabel.textContent = `${SPEEDS[state.speedIndex]} tick/s`;
   const busy = state.workerBusy || state.awaitingReady;
   ui.nextGen.disabled = busy;
@@ -705,29 +718,29 @@ ui.algorithm.addEventListener('change', () => {
   startRun(readSeed(ui.runSeed));
 });
 
-// --- imitation learning: registra le tue mosse e addestra un allievo ---
+// --- imitation learning: record your moves and train an apprentice ---
 
 function updateDemoControls(): void {
   ui.record.setAttribute('aria-pressed', String(state.recording));
-  ui.record.textContent = state.recording ? '■ Stop' : '● Registra';
-  ui.demoCount.textContent = `${state.demos.length} mosse`;
+  ui.record.textContent = state.recording ? '■ Stop' : '● Record';
+  ui.demoCount.textContent = `${state.demos.length} moves`;
   ui.trainStudent.disabled = state.training || state.demos.length === 0;
   ui.saveDemos.disabled = state.demos.length === 0;
 }
 
 ui.record.addEventListener('click', () => {
   if (!imitationSupported(config())) {
-    setMessage('L\'imitazione non supporta la memoria "hidden".', true);
+    setMessage('Imitation does not support "hidden" memory.', true);
     return;
   }
   state.recording = !state.recording;
   updateDemoControls();
-  ui.record.blur(); // le frecce devono muovere il nano, non il focus
+  ui.record.blur(); // the arrow keys must move the dwarf, not the focus
 });
 
 ui.trainStudent.addEventListener('click', () => {
   if (state.demos.length < 50) {
-    setMessage(`Solo ${state.demos.length} mosse: per un allievo decente ne servono almeno qualche centinaio. Addestro comunque.`);
+    setMessage(`Only ${state.demos.length} moves: a decent apprentice needs at least a few hundred. Training anyway.`);
   }
   const cfg = config();
   const trainer = new ImitationTrainer(state.demos, cfg, { epochs: 80, seed: state.demos.length });
@@ -737,7 +750,7 @@ ui.trainStudent.addEventListener('click', () => {
   const tick = (): void => {
     const report = trainer.train(4);
     if (report) {
-      setMessage(`Allievo: epoca ${report.epoch}/80 · loss ${report.loss.toFixed(3)} · imita le tue mosse nel ${(report.accuracy * 100).toFixed(0)}% dei casi`);
+      setMessage(`Apprentice: epoch ${report.epoch}/80 · loss ${report.loss.toFixed(3)} · imitates your moves ${(report.accuracy * 100).toFixed(0)}% of the time`);
     }
     if (!trainer.done) {
       setTimeout(tick, 0);
@@ -745,17 +758,17 @@ ui.trainStudent.addEventListener('click', () => {
     }
     state.training = false;
     updateDemoControls();
-    const meta: GenomeMeta = { savedAt: new Date().toISOString(), note: `imitation learning da ${state.demos.length} mosse` };
+    const meta: GenomeMeta = { savedAt: new Date().toISOString(), note: `imitation learning from ${state.demos.length} moves` };
     const file = toGenomeFile(encode(trainer.network), trainer.network.shape, meta, cfg.scenario, cfg.sensors.MEMORY, cfg.sensors.VIEW);
-    state.champion = championFrom('Allievo (tue mosse)', file);
+    state.champion = championFrom('Apprentice (your moves)', file);
     setMode('champion');
     restartChampion();
-    setMessage(`Allievo addestrato su ${state.demos.length} mosse (accuratezza ${((trainer.history.at(-1)?.accuracy ?? 0) * 100).toFixed(0)}%). Eccolo all'opera.`);
+    setMessage(`Apprentice trained on ${state.demos.length} moves (accuracy ${((trainer.history.at(-1)?.accuracy ?? 0) * 100).toFixed(0)}%). Here it is at work.`);
   };
   tick();
 });
 
-ui.saveDemos.addEventListener('click', () => downloadJson(`deep-delve-partite-${state.scenario}.json`, toDemoFile(state.demos, config())));
+ui.saveDemos.addEventListener('click', () => downloadJson(`deep-delve-games-${state.scenario}.json`, toDemoFile(state.demos, config())));
 
 ui.loadDemos.addEventListener('change', async () => {
   const file = ui.loadDemos.files?.[0];
@@ -767,9 +780,9 @@ ui.loadDemos.addEventListener('change', async () => {
     const demos = parseDemoFile(JSON.parse(await file.text()), config());
     state.demos.push(...demos);
     updateDemoControls();
-    setMessage(`Aggiunte ${demos.length} mosse da ${file.name}.`);
+    setMessage(`Added ${demos.length} moves from ${file.name}.`);
   } catch (error) {
-    setMessage(`Impossibile caricare ${file.name}: ${error instanceof Error ? error.message : String(error)}`, true);
+    setMessage(`Could not load ${file.name}: ${error instanceof Error ? error.message : String(error)}`, true);
   }
 });
 
@@ -799,7 +812,7 @@ ui.save.addEventListener('click', () => {
   const entry = selectedEntry();
   const brain = entry ? entryBrain(entry) : null;
   if (!entry || !(brain instanceof MlpBrain || brain instanceof NeatBrain)) {
-    setMessage('Questo cervello non si può salvare da qui.', true);
+    setMessage('This brain cannot be saved from here.', true);
     return;
   }
   const cfg = entry.match.config;
@@ -824,7 +837,7 @@ ui.reset.addEventListener('click', () => startRun(readSeed(ui.runSeed)));
 ui.nextGen.addEventListener('click', () => requestGenerations(1));
 ui.turbo.addEventListener('click', () => {
   requestGenerations(Number(ui.turboN.value));
-  setMessage(`Turbo: ${ui.turboN.value} generazioni nel Worker…`);
+  setMessage(`Turbo: ${ui.turboN.value} generations in the Worker…`);
 });
 ui.stop.addEventListener('click', () => send({ type: 'stop' }));
 
@@ -838,7 +851,7 @@ ui.arena.addEventListener('change', restartChampion);
 ui.bundled.addEventListener('change', () => {
   state.champion = BUNDLED[Number(ui.bundled.value)] ?? BUILT_IN[state.scenario];
   restartChampion();
-  setMessage(`Caricato ${state.champion.name}.`);
+  setMessage(`Loaded ${state.champion.name}.`);
 });
 
 ui.loadFile.addEventListener('change', async () => {
@@ -856,9 +869,9 @@ ui.loadFile.addEventListener('change', async () => {
     }
     setMode('champion');
     restartChampion();
-    setMessage(`Caricato ${file.name} (${SCENARIOS[champion.config.scenario].name}).`);
+    setMessage(`Loaded ${file.name} (${SCENARIOS[champion.config.scenario].name}).`);
   } catch (error) {
-    setMessage(`Impossibile caricare ${file.name}: ${error instanceof Error ? error.message : String(error)}`, true);
+    setMessage(`Could not load ${file.name}: ${error instanceof Error ? error.message : String(error)}`, true);
   }
 });
 
@@ -895,7 +908,7 @@ $<HTMLCanvasElement>('mine').addEventListener('click', (event) => {
     .map((entry, index) => ({ entry, index }))
     .filter(({ entry }) => entryDwarf(entry).x === cell.x && entryDwarf(entry).y === cell.y);
   if (here.length > 0) {
-    // più nani nella stessa cella: un clic dopo l'altro li scorre
+    // several dwarves on the same cell: each click cycles through them
     const current = here.findIndex(({ index }) => index === selectedIndex());
     select(here[(current + 1) % here.length]!.index);
   }
@@ -907,7 +920,7 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () 
 });
 
 // ---------------------------------------------------------------------------
-// Ciclo di animazione
+// Animation loop
 // ---------------------------------------------------------------------------
 
 let accumulator = 0;

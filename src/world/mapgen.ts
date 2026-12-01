@@ -1,19 +1,19 @@
 /**
- * Generazione procedurale della miniera (DESIGN.md §3.4).
+ * Procedural mine generation (DESIGN.md §3.4).
  *
- * Stesso seed → stessa mappa. Ogni generazione dell'evoluzione usa mappe
- * nuove, così i nani imparano a scavare e non a memorizzare un percorso.
+ * Same seed → same map. Every generation of the evolution uses new maps, so
+ * the dwarves learn to dig rather than to memorize a path.
  *
- * Passi:
- *   1. bordo di bedrock
- *   2. value noise su ogni cella interna; le celle vengono ordinate per valore
- *      e divise per quantili: le più basse diventano gallerie vuote, le più
- *      alte roccia, le altre terra. Così la composizione è sempre la stessa
- *      (es. 30% vuoto) anche se il noise cambia da seed a seed
- *   3. caverna vuota di partenza al centro
- *   4. oro sparso nelle celle solide, funghi nelle gallerie
- *   (fase 4, solo se configurati) pozze d'acqua prima dell'oro, roccia
- *   instabile alla fine, in buona parte accanto all'oro
+ * Steps:
+ *   1. bedrock border
+ *   2. value noise on every interior cell; the cells are sorted by value and
+ *      split by quantiles: the lowest become empty tunnels, the highest rock,
+ *      the rest dirt. That way the composition is always the same
+ *      (e.g. 30% empty) even though the noise changes from seed to seed
+ *   3. empty starting cave in the center
+ *   4. gold scattered in the solid cells, mushrooms in the tunnels
+ *   (phase 4, only when configured) water pools before the gold, unstable
+ *   rock at the end, much of it next to the gold
  */
 
 import { MAP, WORLD, type MapConfig, type WorldConfig } from '../config.ts';
@@ -28,13 +28,17 @@ export interface GeneratedMap {
   readonly start: Point;
 }
 
-export function generateMap(seed: number, world: WorldConfig = WORLD, map: MapConfig = MAP): GeneratedMap {
+/**
+ * `startAt` moves the starting cave (default: the center). The infinite mine
+ * starts at the top, because the ladder is further down.
+ */
+export function generateMap(seed: number, world: WorldConfig = WORLD, map: MapConfig = MAP, startAt?: Point): GeneratedMap {
   const rng = new Rng(seed);
   const { WIDTH: width, HEIGHT: height } = world;
   const grid = createGrid(width, height, Tile.BEDROCK);
-  const start: Point = { x: Math.floor(width / 2), y: Math.floor(height / 2) };
+  const start: Point = startAt ?? { x: Math.floor(width / 2), y: Math.floor(height / 2) };
 
-  // 1-2. interno: noise → vuoto / terra / roccia per quantili
+  // 1-2. interior: noise → empty / dirt / rock by quantiles
   const noiseSeed = rng.int(0, 0x7fffffff);
   const interior: Array<{ x: number; y: number; n: number }> = [];
   for (let y = 1; y < height - 1; y += 1) {
@@ -56,7 +60,7 @@ export function generateMap(seed: number, world: WorldConfig = WORLD, map: MapCo
     setTile(grid, cell.x, cell.y, tile);
   });
 
-  // 3. caverna di partenza
+  // 3. starting cave
   const half = Math.floor(map.START_CAVE / 2);
   const inCave = (x: number, y: number): boolean =>
     Math.abs(x - start.x) <= half && Math.abs(y - start.y) <= half;
@@ -66,8 +70,8 @@ export function generateMap(seed: number, world: WorldConfig = WORLD, map: MapCo
     }
   }
 
-  // 3b. pozze d'acqua (fase 4): un secondo campo di noise, le celle più basse diventano acqua.
-  // Usa seed derivati e non `rng`, così le mappe dello scenario classico restano identiche.
+  // 3b. water pools (phase 4): a second noise field, the lowest cells become water.
+  // Uses derived seeds rather than `rng`, so the Classic scenario's maps stay identical.
   if (map.WATER_FRACTION > 0) {
     const waterSeed = deriveSeed(seed, 'water') & 0x7fffffff;
     const candidates = interior
@@ -80,7 +84,7 @@ export function generateMap(seed: number, world: WorldConfig = WORLD, map: MapCo
     }
   }
 
-  // 4. oro nelle celle solide (fuori dalla caverna)
+  // 4. gold in the solid cells (outside the cave)
   const goldTarget = Math.max(map.MIN_GOLD, Math.round(interior.length * map.GOLD_DENSITY));
   const solid = interior.filter(({ x, y }) => {
     const t = getTile(grid, x, y);
@@ -90,7 +94,7 @@ export function generateMap(seed: number, world: WorldConfig = WORLD, map: MapCo
     setTile(grid, cell.x, cell.y, Tile.GOLD);
   }
 
-  // 4. funghi nelle gallerie (fuori dalla caverna); se le gallerie non bastano, anche nella terra
+  // 4. mushrooms in the tunnels (outside the cave); if the tunnels are not enough, in the dirt too
   const mushroomTarget = Math.max(map.MIN_MUSHROOMS, Math.round(interior.length * map.MUSHROOM_DENSITY));
   const empty = rng.shuffle(interior.filter(({ x, y }) => getTile(grid, x, y) === Tile.EMPTY && !inCave(x, y)));
   const dirt = rng.shuffle(interior.filter(({ x, y }) => getTile(grid, x, y) === Tile.DIRT && !inCave(x, y)));
@@ -98,7 +102,7 @@ export function generateMap(seed: number, world: WorldConfig = WORLD, map: MapCo
     setTile(grid, cell.x, cell.y, Tile.MUSHROOM);
   }
 
-  // 5. roccia instabile (fase 4): spesso accanto all'oro, il rischio sta vicino al premio
+  // 5. unstable rock (phase 4): often next to the gold, the risk sits near the reward
   if (map.UNSTABLE_FRACTION > 0 || map.UNSTABLE_NEAR_GOLD > 0) {
     const hazardRng = new Rng(deriveSeed(seed, 'unstable'));
     const isSolid = (x: number, y: number): boolean => {

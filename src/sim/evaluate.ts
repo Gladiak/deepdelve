@@ -1,12 +1,12 @@
 /**
- * Partite e valutazione (DESIGN.md §3.3, §5).
+ * Games and evaluation (DESIGN.md §3.3, §5).
  *
- * `Match` è una partita: uno o più nani nella stessa miniera, avanzabile un
- * tick alla volta. La usa la valutazione veloce (fino alla fine, senza
- * rendering) e la UI (un tick per frame, con le attivazioni dei cervelli).
+ * `Match` is a game: one or more dwarves in the same mine, advanced one tick
+ * at a time. The fast evaluation uses it (to the end, no rendering) and so
+ * does the UI (one tick per frame, with the brains' activations).
  *
- * In ogni tick tutti i nani percepiscono il mondo *prima* che qualcuno agisca
- * (percezione simultanea), poi le azioni vengono applicate.
+ * On every tick all the dwarves perceive the world *before* anyone acts
+ * (simultaneous perception), then the actions are applied.
  */
 
 import { readSensors } from '../agent/sensors.ts';
@@ -15,7 +15,7 @@ import { DEFAULT_SIM_CONFIG, type SensorConfig, type SimConfig } from '../config
 import { computeFitness, type EpisodeStats } from '../evo/fitness.ts';
 import { deriveSeed, Rng } from '../rng.ts';
 import { generateMap, type GeneratedMap } from '../world/mapgen.ts';
-import { createWorld, isOver, stepWorld, type DeathCause, type Dwarf, type Outcome, type World } from '../world/world.ts';
+import { createWorld, isActive, isOver, stepWorld, type DeathCause, type Dwarf, type Outcome, type World } from '../world/world.ts';
 
 export interface TickRecord {
   readonly tick: number;
@@ -28,12 +28,12 @@ export class Match {
   readonly brains: readonly Brain[];
   readonly config: SimConfig;
   /**
-   * Sensori di ogni nano. Di solito quelli dello scenario, ma nella stessa
-   * miniera possono giocare cervelli che vedono in modo diverso (es. 3×3 e
-   * raggi): ognuno deve ricevere l'input nel formato con cui è stato evoluto.
+   * Each dwarf's sensors. Usually the scenario's, but brains that see
+   * differently (e.g. 3×3 and rays) can play in the same mine: each one must
+   * get its input in the format it was evolved with.
    */
   readonly sensors: readonly SensorConfig[];
-  /** Ultima decisione di ogni nano (null prima del primo tick o dopo la morte). */
+  /** Each dwarf's last decision (null before the first tick or after death). */
   readonly last: Array<TickRecord | null>;
 
   constructor(map: GeneratedMap, brains: readonly Brain[], config: SimConfig = DEFAULT_SIM_CONFIG, sensors?: readonly SensorConfig[]) {
@@ -41,7 +41,7 @@ export class Match {
     this.brains = brains;
     this.sensors = sensors ?? brains.map(() => config.sensors);
     if (this.sensors.length !== brains.length) {
-      throw new RangeError('Serve una configurazione dei sensori per ogni nano');
+      throw new RangeError('A sensor configuration is needed for every dwarf');
     }
     this.world = createWorld(map, brains.length, config.world);
     this.last = brains.map(() => null);
@@ -58,14 +58,14 @@ export class Match {
     return this.world.dwarves[index]!;
   }
 
-  /** Un tick: sensori di tutti → decisioni → regole del mondo. false se la partita era già finita. */
+  /** One tick: everyone's sensors → decisions → world rules. false if the game was already over. */
   step(): boolean {
     if (this.done) {
       return false;
     }
     const tick = this.world.tick;
     const decisions = this.world.dwarves.map((dwarf, i) =>
-      dwarf.alive ? this.brains[i]!.think(readSensors(this.world, dwarf, this.sensors[i]!)) : null,
+      isActive(dwarf) ? this.brains[i]!.think(readSensors(this.world, dwarf, this.sensors[i]!)) : null,
     );
     const outcomes = stepWorld(
       this.world,
@@ -79,10 +79,10 @@ export class Match {
     return true;
   }
 
-  /** Gioca fino alla fine (MAX_TICKS o morte di tutti). */
+  /** Plays to the end (MAX_TICKS or everyone dead). */
   run(): void {
     while (this.step()) {
-      // avanti
+      // keep going
     }
   }
 
@@ -109,7 +109,7 @@ export function episodeStats(dwarf: Dwarf): EpisodeStats {
 export type MapResult = EpisodeStats & { readonly fitness: number; readonly deathCause: DeathCause | null };
 
 export interface Evaluation {
-  /** Media della fitness sulle mappe. */
+  /** Mean fitness over the maps. */
   readonly fitness: number;
   readonly perMap: readonly MapResult[];
 }
@@ -122,7 +122,7 @@ function summarize(perMap: MapResult[]): Evaluation {
   return { fitness: perMap.reduce((s, m) => s + m.fitness, 0) / Math.max(1, perMap.length), perMap };
 }
 
-/** Fa giocare un cervello da solo su ogni mappa e media la fitness. */
+/** Has a brain play alone on every map and averages the fitness. */
 export function evaluateBrain(brain: Brain, maps: readonly GeneratedMap[], config: SimConfig = DEFAULT_SIM_CONFIG): Evaluation {
   return summarize(
     maps.map((map) => {
@@ -133,17 +133,17 @@ export function evaluateBrain(brain: Brain, maps: readonly GeneratedMap[], confi
   );
 }
 
-/** Come `evaluateBrain`, per un genoma della rete a strati. */
+/** Like `evaluateBrain`, for a layered-network genome. */
 export function evaluateGenome(genome: ArrayLike<number>, maps: readonly GeneratedMap[], config: SimConfig = DEFAULT_SIM_CONFIG): Evaluation {
   return evaluateBrain(mlpBrainFromGenome(genome, config), maps, config);
 }
 
 /**
- * Valuta un'intera popolazione. Con COMPETITORS = 1 ogni individuo gioca da
- * solo; altrimenti, su ogni mappa, la popolazione viene divisa a caso (ma in
- * modo riproducibile da `groupSeed`) in gruppi che condividono la miniera e
- * si contendono l'oro. Gruppi diversi su ogni mappa: la fitness media non
- * dipende troppo dagli avversari capitati.
+ * Evaluates a whole population. With COMPETITORS = 1 every individual plays
+ * alone; otherwise, on every map, the population is split at random (but
+ * reproducibly from `groupSeed`) into groups that share the mine and compete
+ * for the gold. Different groups on every map: the mean fitness does not
+ * depend too much on which opponents an individual happened to get.
  */
 export function evaluatePopulation(
   makeBrain: (index: number) => Brain,
@@ -171,7 +171,7 @@ export function evaluatePopulation(
   return results.map(summarize);
 }
 
-/** Seed delle mappe di una generazione: dipendono solo dal seed della run e dal numero di generazione. */
+/** Map seeds of a generation: they depend only on the run seed and the generation number. */
 export function mapSeedsFor(runSeed: number, generation: number, count: number): number[] {
   return Array.from({ length: count }, (_, i) => deriveSeed(runSeed, 'map', generation, i));
 }
@@ -182,7 +182,7 @@ export function mapsFor(runSeed: number, generation: number, config: SimConfig =
   );
 }
 
-/** N mappe di prova mai usate in evoluzione (per confronti e report). */
+/** N test maps never used in evolution (for comparisons and reports). */
 export function testMaps(seed: number, count: number, config: SimConfig = DEFAULT_SIM_CONFIG): GeneratedMap[] {
   return Array.from({ length: count }, (_, i) => generateMap(deriveSeed(seed, 'test-map', i), config.world, config.map));
 }

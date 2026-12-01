@@ -12,16 +12,16 @@ import { parseGenomeFile, toGenomeFile } from '../src/sim/genomeFile.ts';
 import { createWorld } from '../src/world/world.ts';
 import { mapFromAscii } from './helpers.ts';
 
-describe('sensori', () => {
-  it('35 input con etichette', () => {
+describe('sensors', () => {
+  it('35 labeled inputs', () => {
     expect(INPUT_SIZE).toBe(35);
     expect(INPUT_LABELS).toHaveLength(35);
-    expect(INPUT_LABELS[0]).toBe('N:vuoto');
-    expect(INPUT_LABELS[ENERGY_INPUT]).toBe('energia');
+    expect(INPUT_LABELS[0]).toBe('N:empty');
+    expect(INPUT_LABELS[ENERGY_INPUT]).toBe('energy');
   });
 
-  it('one-hot dei vicini, bedrock = tutti zeri', () => {
-    // N = terra, E = oro, S = fungo, O = bedrock, diagonali vuote
+  it('one-hot of the neighbors, bedrock = all zeros', () => {
+    // N = dirt, E = gold, S = mushroom, W = bedrock, empty diagonals
     const world = createWorld(mapFromAscii([
       '#####',
       '#.d.#',
@@ -31,15 +31,15 @@ describe('sensori', () => {
     ]));
     const input = readSensors(world, world.dwarves[0]!);
     const cell = (dir: number): number[] => Array.from(input.slice(dir * 4, dir * 4 + 4));
-    expect(cell(0)).toEqual([0, 1, 0, 0]); // N: scavabile
-    expect(cell(1)).toEqual([1, 0, 0, 0]); // NE: vuoto
-    expect(cell(2)).toEqual([0, 0, 1, 0]); // E: oro
-    expect(cell(4)).toEqual([0, 0, 0, 1]); // S: fungo
-    expect(cell(6)).toEqual([0, 0, 0, 0]); // O: bedrock
+    expect(cell(0)).toEqual([0, 1, 0, 0]); // N: diggable
+    expect(cell(1)).toEqual([1, 0, 0, 0]); // NE: empty
+    expect(cell(2)).toEqual([0, 0, 1, 0]); // E: gold
+    expect(cell(4)).toEqual([0, 0, 0, 1]); // S: mushroom
+    expect(cell(6)).toEqual([0, 0, 0, 0]); // W: bedrock
     expect(input[ENERGY_INPUT]).toBe(1);
   });
 
-  it('direzione dell\'oro più vicino entro il raggio, normalizzata', () => {
+  it('direction of the nearest gold within the radius, normalized', () => {
     const world = createWorld(mapFromAscii([
       '##########',
       '#@.......#',
@@ -56,7 +56,7 @@ describe('sensori', () => {
     expect(blind[GOLD_DY_INPUT]).toBe(0);
   });
 
-  it('nearestGold sceglie l\'anello più vicino', () => {
+  it('nearestGold picks the nearest ring', () => {
     const { grid } = mapFromAscii([
       '#######',
       '#g....#',
@@ -69,27 +69,27 @@ describe('sensori', () => {
 });
 
 describe('fitness', () => {
-  it('segue la formula di DESIGN.md §5.3', () => {
+  it('follows the formula in DESIGN.md §5.3', () => {
     const stats = { gold: 3, explored: 40, idleTicks: 20, ticksAlive: 100, digs: 10, mushrooms: 1 };
     expect(computeFitness(stats)).toBeCloseTo(10 * 3 + 0.1 * 40 - 0.05 * 20);
   });
 });
 
-describe('operatori', () => {
-  it('torneo con k grande sceglie quasi sempre il migliore', () => {
+describe('operators', () => {
+  it('tournament with a large k almost always picks the best', () => {
     const rng = new Rng(1);
     const fitness = [1, 5, 3, 2];
     const wins = Array.from({ length: 200 }, () => tournamentSelect(fitness, 20, rng)).filter((i) => i === 1);
     expect(wins.length).toBeGreaterThan(195);
   });
 
-  it('torneo con k = 1 è una scelta uniforme', () => {
+  it('tournament with k = 1 is a uniform choice', () => {
     const rng = new Rng(2);
     const picks = new Set(Array.from({ length: 200 }, () => tournamentSelect([1, 2, 3, 4], 1, rng)));
     expect(picks.size).toBe(4);
   });
 
-  it('crossover uniforme: ogni gene viene da uno dei due genitori', () => {
+  it('uniform crossover: every gene comes from one of the two parents', () => {
     const a = new Float64Array(50).fill(1);
     const b = new Float64Array(50).fill(2);
     const child = uniformCrossover(a, b, new Rng(3));
@@ -97,7 +97,7 @@ describe('operatori', () => {
     expect(child.includes(1) && child.includes(2)).toBe(true);
   });
 
-  it('crossover a un punto: prefisso da a, suffisso da b', () => {
+  it('one-point crossover: prefix from a, suffix from b', () => {
     const a = new Float64Array(10).fill(1);
     const b = new Float64Array(10).fill(2);
     const child = [...onePointCrossover(a, b, new Rng(4))];
@@ -107,7 +107,7 @@ describe('operatori', () => {
     expect(child.slice(cut).every((v) => v === 2)).toBe(true);
   });
 
-  it('mutazione: rate 0 non cambia nulla, rate 1 cambia tutto', () => {
+  it('mutation: rate 0 changes nothing, rate 1 changes everything', () => {
     const genome = new Float64Array(30).fill(0.5);
     expect(mutateInPlace(genome, 0, 0.3, new Rng(5))).toBe(0);
     expect([...genome].every((v) => v === 0.5)).toBe(true);
@@ -116,14 +116,14 @@ describe('operatori', () => {
   });
 });
 
-describe('valutazione', () => {
-  it('stesso genoma, stessa mappa → stessa fitness', () => {
+describe('evaluation', () => {
+  it('same genome, same map → same fitness', () => {
     const genome = encode(createNetwork(BRAIN_SHAPE, new Rng(10)));
     const maps = mapsFor(1, 0);
     expect(evaluateGenome(genome, maps).fitness).toBe(evaluateGenome(genome, maps).fitness);
   });
 
-  it('una partita termina entro MAX_TICKS e registra le attivazioni', () => {
+  it('a match ends within MAX_TICKS and records the activations', () => {
     const genome = encode(createNetwork(BRAIN_SHAPE, new Rng(11)));
     const match = new Match(mapsFor(1, 0)[0]!, [mlpBrainFromGenome(genome, DEFAULT_SIM_CONFIG)]);
     expect(match.step()).toBe(true);
@@ -136,13 +136,13 @@ describe('valutazione', () => {
   });
 });
 
-describe('popolazione', () => {
+describe('population', () => {
   const small: SimConfig = {
     ...DEFAULT_SIM_CONFIG,
     evolution: { ...DEFAULT_SIM_CONFIG.evolution, POPULATION: 20, ELITE: 2 },
   };
 
-  it('è riproducibile: stesso seed → stesse statistiche', () => {
+  it('is reproducible: same seed → same statistics', () => {
     const run = (): number[] => {
       const pop = new Population(7, small);
       return [pop.step(), pop.step(), pop.step()].map((r) => r.stats.max);
@@ -150,18 +150,18 @@ describe('popolazione', () => {
     expect(run()).toEqual(run());
   });
 
-  it('mantiene la dimensione e conserva gli elite invariati', () => {
+  it('keeps its size and preserves the elite unchanged', () => {
     const pop = new Population(8, small);
     const result = pop.step();
     expect(pop.individuals).toHaveLength(20);
     expect(pop.generation).toBe(1);
     expect(pop.individuals[0]!.genome).toEqual(result.ranked[0]!.genome);
     expect(pop.individuals[1]!.genome).toEqual(result.ranked[1]!.genome);
-    // copie, non alias
+    // copies, not aliases
     expect(pop.individuals[0]!.genome).not.toBe(result.ranked[0]!.genome);
   });
 
-  it('statistiche ordinate: max ≥ mediana ≥ min', () => {
+  it('ordered statistics: max ≥ median ≥ min', () => {
     const { stats, ranked } = new Population(9, small).step();
     expect(stats.max).toBeGreaterThanOrEqual(stats.median);
     expect(stats.median).toBeGreaterThanOrEqual(stats.min);
@@ -170,17 +170,17 @@ describe('popolazione', () => {
     }
   });
 
-  it('il migliore non peggiora sulla mappa su cui è stato selezionato (elitismo)', () => {
+  it('the best does not get worse on the map it was selected on (elitism)', () => {
     const pop = new Population(12, small);
     const first = pop.step();
-    // l'elite rivalutato sulle mappe della generazione 0 ottiene la stessa fitness
+    // the elite re-evaluated on the maps of generation 0 gets the same fitness
     const again = evaluateGenome(pop.individuals[0]!.genome, mapsFor(12, 0, small), small);
     expect(again.fitness).toBe(first.stats.max);
   });
 });
 
-describe('file del genoma', () => {
-  it('salva e ricarica lo stesso genoma', () => {
+describe('genome file', () => {
+  it('saves and reloads the same genome', () => {
     const genome = encode(createNetwork(BRAIN_SHAPE, new Rng(13)));
     const json = JSON.parse(JSON.stringify(toGenomeFile(genome, BRAIN_SHAPE, { runSeed: 1, generation: 5 })));
     const loaded = parseGenomeFile(json);
@@ -189,29 +189,29 @@ describe('file del genoma', () => {
     expect(loaded.meta.generation).toBe(5);
   });
 
-  it('rifiuta file non validi con un messaggio chiaro', () => {
+  it('rejects invalid files with a clear message', () => {
     expect(() => parseGenomeFile(null)).toThrow();
-    expect(() => parseGenomeFile({ format: 'altro' })).toThrow(/Formato/);
+    expect(() => parseGenomeFile({ format: 'altro' })).toThrow(/format/);
     const file = toGenomeFile(new Float64Array(497), BRAIN_SHAPE);
-    expect(() => parseGenomeFile({ ...file, genome: [1, 2, 3] })).toThrow(/parametri/);
+    expect(() => parseGenomeFile({ ...file, genome: [1, 2, 3] })).toThrow(/parameters/);
   });
 });
 
-describe('scenario profondo (fase 4)', () => {
-  it('sensori: 6 categorie per vicino + energia, oro, fungo, acqua, pericolo, nani vicini', () => {
+describe('deep scenario (phase 4)', () => {
+  it('sensors: 6 categories per neighbor + energy, gold, mushroom, water, danger, nearby dwarves', () => {
     const layout = sensorLayout(DEEP_CONFIG.sensors);
     expect(layout.size).toBe(8 * 6 + 3 + 2 + 3);
-    expect(layout.labels.slice(-3)).toEqual(['in acqua', 'pericolo', 'nani vicini']);
+    expect(layout.labels.slice(-3)).toEqual(['in water', 'danger', 'dwarves near']);
   });
 
-  it('la forma del cervello include la memoria', () => {
+  it('the brain shape includes the memory', () => {
     expect(brainShape(DEFAULT_SIM_CONFIG).sizes).toEqual([35, 12, 5]);
     expect(brainShape(DEEP_CONFIG).sizes).toEqual([56 + 5, 12, 5]);
     const hidden = { ...DEEP_CONFIG, sensors: { ...DEEP_CONFIG.sensors, MEMORY: 'hidden' as const } };
     expect(brainShape(hidden).sizes).toEqual([56 + 12, 12, 5]);
   });
 
-  it('memoria "hidden": lo stesso input dà uscite diverse se il passato è diverso, reset la cancella', () => {
+  it('memory "hidden": the same input gives different outputs if the past differs, reset clears it', () => {
     const config = { ...DEEP_CONFIG, sensors: { ...DEEP_CONFIG.sensors, MEMORY: 'hidden' as const } };
     const genome = encode(createNetwork(brainShape(config), new Rng(21)));
     const brain = mlpBrainFromGenome(genome, config);
@@ -223,7 +223,7 @@ describe('scenario profondo (fase 4)', () => {
     expect(Array.from(brain.think(sensors).outputs)).toEqual(first);
   });
 
-  it('memoria "action": la mossa precedente rientra come one-hot', () => {
+  it('memory "action": the previous move is fed back as one-hot', () => {
     const config = { ...DEEP_CONFIG, sensors: { ...DEEP_CONFIG.sensors, MEMORY: 'action' as const } };
     const brain = mlpBrainFromGenome(encode(createNetwork(brainShape(config), new Rng(22))), config);
     const sensors = new Float64Array(56);
@@ -233,7 +233,7 @@ describe('scenario profondo (fase 4)', () => {
     expect(d2.input[56 + d1.actionIndex]).toBe(1);
   });
 
-  it('competizione: ogni individuo gioca una partita per mappa, in gruppi riproducibili', () => {
+  it('competition: every individual plays one match per map, in reproducible groups', () => {
     const config: SimConfig = { ...DEEP_CONFIG, evolution: { ...DEEP_CONFIG.evolution, COMPETITORS: 4, EVAL_MAPS: 2 } };
     const genomes = Array.from({ length: 8 }, (_, i) => encode(createNetwork(brainShape(config), new Rng(100 + i))));
     const maps = mapsFor(3, 0, config);
@@ -244,47 +244,47 @@ describe('scenario profondo (fase 4)', () => {
     expect(run().map((e) => e.fitness)).toEqual(a.map((e) => e.fitness));
   });
 
-  it('salva e ricarica un genoma del profondo con la sua memoria', () => {
+  it('saves and reloads a deep-scenario genome with its memory', () => {
     const config = DEEP_CONFIG;
     const genome = encode(createNetwork(brainShape(config), new Rng(5)));
     const loaded = parseGenomeFile(JSON.parse(JSON.stringify(toGenomeFile(genome, brainShape(config), {}, 'deep', 'action'))));
     expect(loaded.scenario).toBe('deep');
     expect(loaded.config.sensors.MEMORY).toBe('action');
-    expect(() => parseGenomeFile({ ...toGenomeFile(genome, brainShape(config), {}, 'deep', 'action'), memory: 'hidden' })).toThrow(/richiede/);
+    expect(() => parseGenomeFile({ ...toGenomeFile(genome, brainShape(config), {}, 'deep', 'action'), memory: 'hidden' })).toThrow(/requires/);
   });
 });
 
-describe('viste alternative (fase 5)', () => {
-  it('5×5: 24 celle × 4 categorie', () => {
+describe('alternative views (phase 5)', () => {
+  it('5×5: 24 cells × 4 categories', () => {
     const layout = sensorLayout({ ...SENSORS, VIEW: 'grid5' });
     expect(layout.size).toBe(24 * 4 + 3);
-    expect(layout.labels[0]).toBe('-2,-2:vuoto');
+    expect(layout.labels[0]).toBe('-2,-2:empty');
   });
 
-  it('raggi: per direzione spazio libero e vicinanza della prima cella di ogni categoria', () => {
+  it('rays: per direction, free space and proximity of the first cell of each category', () => {
     const config = { ...SENSORS, VIEW: 'rays' as const, RAY_LENGTH: 4 };
     const layout = sensorLayout(config);
-    expect(layout.size).toBe(8 * 4 + 3); // libero, scav, oro, fungo
-    expect(layout.labels.slice(0, 4)).toEqual(['N→libero', 'N→scav', 'N→oro', 'N→fungo']);
-    // verso est: 2 celle libere, poi terra, poi oro a distanza 4
+    expect(layout.size).toBe(8 * 4 + 3); // free, diggable, gold, mushroom
+    expect(layout.labels.slice(0, 4)).toEqual(['N→free', 'N→dig', 'N→gold', 'N→food']);
+    // to the east: 2 free cells, then dirt, then gold at distance 4
     const world = createWorld(mapFromAscii([
       '#########',
       '#@..dg..#',
       '#########',
     ]));
     const input = readSensors(world, world.dwarves[0]!, config);
-    const east = 2 * 4; // E è la terza direzione
-    expect(input[east]).toBeCloseTo(2 / 4); // libero
-    expect(input[east + 1]).toBeCloseTo((4 - 3 + 1) / 4); // terra a distanza 3
-    expect(input[east + 2]).toBeCloseTo((4 - 4 + 1) / 4); // oro a distanza 4
-    expect(input[east + 3]).toBe(0); // nessun fungo
-    // verso nord c'è subito il bedrock: tutto a zero
+    const east = 2 * 4; // E is the third direction
+    expect(input[east]).toBeCloseTo(2 / 4); // free
+    expect(input[east + 1]).toBeCloseTo((4 - 3 + 1) / 4); // dirt at distance 3
+    expect(input[east + 2]).toBeCloseTo((4 - 4 + 1) / 4); // gold at distance 4
+    expect(input[east + 3]).toBe(0); // no mushroom
+    // to the north there is bedrock right away: all zeros
     expect(Array.from(input.slice(0, 4))).toEqual([0, 0, 0, 0]);
   });
 });
 
-describe('partite con sensori diversi', () => {
-  it('nella stessa miniera ogni nano riceve l\'input nel proprio formato', () => {
+describe('matches with different sensors', () => {
+  it('in the same mine every dwarf receives input in its own format', () => {
     const seen: Float64Array[][] = [[], []];
     const spy = (k: number): Brain => ({
       kind: 'mlp',
@@ -299,9 +299,9 @@ describe('partite con sensori diversi', () => {
     const rays = { ...SENSORS, VIEW: 'rays' as const, RAY_LENGTH: 4 };
     const match = new Match(map, [spy(0), spy(1)], DEFAULT_SIM_CONFIG, [SENSORS, rays]);
     match.step();
-    // le celle vicine non cambiano dopo un tick fermo: confrontiamo solo quelle (l'energia sì)
+    // the neighboring cells do not change after an idle tick: we compare only those (the energy does change)
     expect(Array.from(seen[0]![0]!.slice(0, 32))).toEqual(Array.from(readSensors(match.world, match.dwarf(0), SENSORS).slice(0, 32)));
-    expect(seen[1]![0]![2 * 4]).toBeCloseTo(2 / 4); // raggio est: 2 celle libere
-    expect(seen[0]![0]![2 * 4]).toBe(1); // vista 3×3: la cella a est è vuota
+    expect(seen[1]![0]![2 * 4]).toBeCloseTo(2 / 4); // east ray: 2 free cells
+    expect(seen[0]![0]![2 * 4]).toBe(1); // 3×3 view: the cell to the east is empty
   });
 });

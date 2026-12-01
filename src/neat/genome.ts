@@ -1,22 +1,22 @@
 /**
- * NEAT (NeuroEvolution of Augmenting Topologies, Stanley & Miikkulainen 2002), fase 5.
+ * NEAT (NeuroEvolution of Augmenting Topologies, Stanley & Miikkulainen 2002), phase 5.
  *
- * Nella rete a strati fissi l'evoluzione cambia solo i pesi. In NEAT cambia
- * anche la *forma*: si parte da una rete minima (ogni input collegato
- * direttamente a ogni azione) e le mutazioni aggiungono connessioni e neuroni.
+ * In the fixed-layer network evolution only changes the weights. In NEAT it also
+ * changes the *shape*: it starts from a minimal network (every input connected
+ * directly to every action) and mutations add connections and neurons.
  *
- * Il genoma è una lista di geni:
- *   - nodi: input, bias (vale sempre 1), output, nascosti
- *   - connessioni: da → a, peso, attiva sì/no, e un *numero di innovazione*
+ * The genome is a list of genes:
+ *   - nodes: input, bias (always equal to 1), output, hidden
+ *   - connections: from → to, weight, enabled yes/no, and an *innovation number*
  *
- * Il numero di innovazione è l'idea chiave: ogni nuova connessione strutturale
- * (es. "nodo 3 → nodo 40") riceve un numero globale la prima volta che compare
- * nella popolazione. Due genomi con lo stesso numero hanno lo stesso gene
- * "per discendenza": così il crossover può allineare reti di forme diverse e
- * si può misurare quanto due reti sono diverse (per la speciazione).
+ * The innovation number is the key idea: every new structural connection
+ * (e.g. "node 3 → node 40") receives a global number the first time it appears
+ * in the population. Two genomes with the same number have the same gene
+ * "by descent": this way crossover can align networks of different shapes and
+ * we can measure how different two networks are (for speciation).
  *
- * Qui le reti restano feed-forward (niente cicli): la memoria, se serve,
- * entra come input come per la rete a strati.
+ * Here the networks stay feed-forward (no cycles): memory, if needed,
+ * comes in as an input, as for the layered network.
  */
 
 import type { Rng } from '../rng.ts';
@@ -39,34 +39,34 @@ export interface ConnGene {
 export interface NeatGenome {
   readonly inputs: number;
   readonly outputs: number;
-  /** Ordinati per id. */
+  /** Sorted by id. */
   readonly nodes: NodeGene[];
-  /** Ordinate per numero di innovazione. */
+  /** Sorted by innovation number. */
   readonly conns: ConnGene[];
 }
 
 export interface NeatConfig {
-  /** Probabilità che un genoma riceva la mutazione dei pesi, e quota di pesi toccati. */
+  /** Probability that a genome receives the weight mutation, and fraction of weights affected. */
   readonly WEIGHT_MUT_PROB: number;
   readonly WEIGHT_RATE: number;
   readonly WEIGHT_SIGMA: number;
-  /** Tra i pesi mutati, quota che viene ripescata da zero invece che spostata. */
+  /** Among the mutated weights, the fraction that is redrawn from scratch instead of shifted. */
   readonly WEIGHT_RESET: number;
   readonly ADD_CONN_PROB: number;
   readonly ADD_NODE_PROB: number;
   readonly TOGGLE_PROB: number;
-  /** Distanza di compatibilità: δ = C1·E/N + C2·D/N + C3·W̄ */
+  /** Compatibility distance: δ = C1·E/N + C2·D/N + C3·W̄ */
   readonly C1: number;
   readonly C2: number;
   readonly C3: number;
   readonly COMPAT_THRESHOLD: number;
-  /** La soglia si adatta per tenere circa questo numero di specie. */
+  /** The threshold adapts to keep roughly this number of species. */
   readonly TARGET_SPECIES: number;
   readonly THRESHOLD_STEP: number;
   readonly THRESHOLD_MIN: number;
-  /** Quota migliore di ogni specie che può riprodursi. */
+  /** Top fraction of each species that is allowed to reproduce. */
   readonly SURVIVAL_RATE: number;
-  /** Generazioni senza miglioramenti dopo cui una specie non ha più figli. */
+  /** Generations without improvement after which a species gets no more offspring. */
   readonly STAGNATION: number;
   readonly CROSSOVER_PROB: number;
 }
@@ -92,10 +92,10 @@ export const NEAT: NeatConfig = {
 };
 
 /**
- * Registro delle innovazioni di una run: stessa struttura nuova → stesso numero.
- * Anche lo "split" di una connessione (aggiunta di un nodo in mezzo) riceve
- * sempre lo stesso id di nodo, così due genomi che fanno la stessa mutazione
- * restano allineabili.
+ * Innovation registry of a run: same new structure → same number.
+ * The "split" of a connection (adding a node in the middle) also always
+ * receives the same node id, so two genomes that make the same mutation
+ * remain alignable.
  */
 export class InnovationTracker {
   private readonly connections = new Map<string, number>();
@@ -131,7 +131,7 @@ export class InnovationTracker {
   }
 }
 
-/** Id dei nodi fissi: input 0..I-1, bias I, output I+1..I+O. */
+/** Ids of the fixed nodes: inputs 0..I-1, bias I, outputs I+1..I+O. */
 export function biasId(genome: { inputs: number }): number {
   return genome.inputs;
 }
@@ -140,7 +140,7 @@ export function outputId(genome: { inputs: number }, index: number): number {
   return genome.inputs + 1 + index;
 }
 
-/** Rete minima: ogni input (e il bias) collegato a ogni azione, pesi piccoli a caso. */
+/** Minimal network: every input (and the bias) connected to every action, small random weights. */
 export function minimalGenome(inputs: number, outputs: number, tracker: InnovationTracker, rng: Rng): NeatGenome {
   const nodes: NodeGene[] = [];
   for (let i = 0; i < inputs; i += 1) nodes.push({ id: i, kind: 'input' });
@@ -168,7 +168,7 @@ export function cloneGenome(genome: NeatGenome): NeatGenome {
 }
 
 // ---------------------------------------------------------------------------
-// Mutazioni
+// Mutations
 // ---------------------------------------------------------------------------
 
 export function mutate(genome: NeatGenome, tracker: InnovationTracker, rng: Rng, config: NeatConfig = NEAT): void {
@@ -187,12 +187,12 @@ export function mutate(genome: NeatGenome, tracker: InnovationTracker, rng: Rng,
   }
   if (rng.chance(config.TOGGLE_PROB) && genome.conns.length > 0) {
     const conn = rng.pick(genome.conns);
-    // riattivare una connessione potrebbe chiudere un ciclo: in quel caso resta spenta
+    // re-enabling a connection could close a cycle: in that case it stays disabled
     conn.enabled = conn.enabled ? false : !wouldCreateCycle(genome, conn.from, conn.to, conn);
   }
 }
 
-/** Nuova connessione tra due nodi non ancora collegati, senza creare cicli. */
+/** New connection between two nodes not yet connected, without creating cycles. */
 export function addConnection(genome: NeatGenome, tracker: InnovationTracker, rng: Rng): boolean {
   const sources = genome.nodes.filter((n) => n.kind !== 'output');
   const targets = genome.nodes.filter((n) => n.kind === 'hidden' || n.kind === 'output');
@@ -209,10 +209,10 @@ export function addConnection(genome: NeatGenome, tracker: InnovationTracker, rn
 }
 
 /**
- * Nuovo neurone: una connessione attiva a → b viene "spezzata" in a → nuovo → b.
- * La vecchia si disattiva; a → nuovo ha peso 1 e nuovo → b il vecchio peso,
- * così all'inizio la rete si comporta quasi come prima (la novità ha tempo
- * di dimostrarsi utile).
+ * New neuron: an enabled connection a → b is "split" into a → new → b.
+ * The old one is disabled; a → new gets weight 1 and new → b the old weight,
+ * so at first the network behaves almost as before (the novelty has time
+ * to prove itself useful).
  */
 export function addNode(genome: NeatGenome, tracker: InnovationTracker, rng: Rng): boolean {
   const enabled = genome.conns.filter((c) => c.enabled);
@@ -223,7 +223,7 @@ export function addNode(genome: NeatGenome, tracker: InnovationTracker, rng: Rng
   conn.enabled = false;
   let id = tracker.splitNode(conn.innovation);
   if (genome.nodes.some((n) => n.id === id)) {
-    id = tracker.freshNode(); // questo genoma aveva già spezzato la stessa connessione
+    id = tracker.freshNode(); // this genome had already split the same connection
   }
   genome.nodes.push({ id, kind: 'hidden' });
   genome.nodes.sort((a, b) => a.id - b.id);
@@ -237,7 +237,7 @@ function insertConn(genome: NeatGenome, conn: ConnGene): void {
   genome.conns.sort((a, b) => a.innovation - b.innovation);
 }
 
-/** true se aggiungere from → to creerebbe un ciclo (cioè se da `to` si arriva già a `from`). */
+/** true if adding from → to would create a cycle (i.e. if `from` is already reachable from `to`). */
 export function wouldCreateCycle(genome: NeatGenome, from: number, to: number, ignore?: ConnGene): boolean {
   if (from === to) {
     return true;
@@ -263,14 +263,14 @@ export function wouldCreateCycle(genome: NeatGenome, from: number, to: number, i
 }
 
 // ---------------------------------------------------------------------------
-// Crossover e distanza
+// Crossover and distance
 // ---------------------------------------------------------------------------
 
 /**
- * Crossover allineato per numero di innovazione. `fitter` è il genitore
- * migliore: i geni che ha solo lui (disgiunti o in eccesso) passano al
- * figlio, quelli che hanno entrambi si prendono a caso dall'uno o dall'altro.
- * Un gene disattivato in un genitore resta disattivato nel 75% dei casi.
+ * Crossover aligned by innovation number. `fitter` is the better
+ * parent: the genes only it has (disjoint or excess) pass on to the
+ * child, those both have are taken at random from one or the other.
+ * A gene disabled in one parent stays disabled in 75% of cases.
  */
 export function crossover(fitter: NeatGenome, other: NeatGenome, rng: Rng): NeatGenome {
   const byInnovation = new Map(other.conns.map((c) => [c.innovation, c]));
@@ -292,7 +292,7 @@ export function crossover(fitter: NeatGenome, other: NeatGenome, rng: Rng): Neat
     .filter((n) => n.kind !== 'hidden' || ids.has(n.id))
     .sort((a, b) => a.id - b.id);
   const child: NeatGenome = { inputs: fitter.inputs, outputs: fitter.outputs, nodes, conns };
-  // geni presi da genitori diversi possono, insieme, formare un ciclo: si spengono
+  // genes taken from different parents can, together, form a cycle: they get disabled
   for (const c of child.conns) {
     if (c.enabled && wouldCreateCycle(child, c.from, c.to, c)) {
       c.enabled = false;
@@ -302,10 +302,10 @@ export function crossover(fitter: NeatGenome, other: NeatGenome, rng: Rng): Neat
 }
 
 /**
- * Distanza di compatibilità tra due genomi:
+ * Compatibility distance between two genomes:
  *   δ = C1·E/N + C2·D/N + C3·W̄
- * E = geni in eccesso (oltre l'ultima innovazione dell'altro), D = disgiunti,
- * W̄ = differenza media dei pesi dei geni in comune, N = geni del più grande.
+ * E = excess genes (beyond the other's last innovation), D = disjoint,
+ * W̄ = mean weight difference of the matching genes, N = genes of the larger genome.
  */
 export function compatibility(a: NeatGenome, b: NeatGenome, config: NeatConfig = NEAT): number {
   const maxA = a.conns.at(-1)?.innovation ?? -1;
@@ -338,7 +338,7 @@ export function compatibility(a: NeatGenome, b: NeatGenome, config: NeatConfig =
   return (config.C1 * excess) / n + (config.C2 * disjoint) / n + config.C3 * (matching > 0 ? weightDiff / matching : 0);
 }
 
-/** Dimensioni leggibili: neuroni nascosti e connessioni attive. */
+/** Human-readable size: hidden neurons and enabled connections. */
 export function genomeSize(genome: NeatGenome): { hidden: number; connections: number } {
   return {
     hidden: genome.nodes.filter((n) => n.kind === 'hidden').length,

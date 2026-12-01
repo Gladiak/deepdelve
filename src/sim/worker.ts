@@ -1,7 +1,7 @@
 /**
- * Web Worker dell'evoluzione: valuta e fa riprodurre la popolazione fuori
- * dal thread della pagina, così la UI resta fluida anche in modalità turbo.
- * La logica sta in `evolutionHost.ts`, condivisa con il terminale.
+ * Evolution Web Worker: evaluates and breeds the population off the page's
+ * thread, so the UI stays smooth even in turbo mode.
+ * The logic lives in `evolutionHost.ts`, shared with the terminal.
  */
 
 import { createEvolutionHost } from './evolutionHost.ts';

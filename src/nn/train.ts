@@ -1,14 +1,14 @@
 /**
- * Addestramento con discesa del gradiente (backpropagation).
+ * Training with gradient descent (backpropagation).
  *
- * Nel progetto i nani imparano per neuroevoluzione, che non usa gradienti.
- * Questo file serve a capire le basi (fase 0: XOR) e servirà per
- * l'imitation learning della fase 5.
+ * In this project the dwarves learn through neuroevolution, which does not use gradients.
+ * This file is here to understand the basics (phase 0: XOR) and will be used for
+ * the imitation learning of phase 5.
  *
- * L'idea in tre passi:
- *   1. forward: calcolo l'output e quanto sbaglia (la loss L)
- *   2. backward: con la regola della catena calcolo ∂L/∂w per ogni peso w
- *   3. aggiornamento: sposto ogni peso un poco nella direzione che riduce L
+ * The idea in three steps:
+ *   1. forward: compute the output and how wrong it is (the loss L)
+ *   2. backward: with the chain rule, compute ∂L/∂w for every weight w
+ *   3. update: move every weight a little in the direction that reduces L
  *        w ← w - η · ∂L/∂w     (η = learning rate)
  */
 
@@ -24,12 +24,12 @@ export interface Loss {
   readonly name: string;
   /** L(output, target) */
   value(output: Vector, target: ArrayLike<number>): number;
-  /** ∂L/∂output, un valore per ogni neurone di uscita */
+  /** ∂L/∂output, one value for each output neuron */
   gradient(output: Vector, target: ArrayLike<number>): Vector;
 }
 
 /**
- * Errore quadratico medio:
+ * Mean squared error:
  *     L = (1/n) · Σ_i (o_i - t_i)²
  *     ∂L/∂o_i = (2/n) · (o_i - t_i)
  */
@@ -55,10 +55,10 @@ export const mse: Loss = {
 };
 
 /**
- * softmax: trasforma valori qualsiasi in probabilità (positive, con somma 1).
+ * softmax: turns arbitrary values into probabilities (positive, summing to 1).
  *     p_i = e^{o_i} / Σ_j e^{o_j}
- * Si sottrae il massimo prima dell'esponenziale: il risultato non cambia, ma
- * si evita che e^{o} esploda (stabilità numerica).
+ * The maximum is subtracted before the exponential: the result does not change, but
+ * it prevents e^{o} from blowing up (numerical stability).
  */
 export function softmax(values: ArrayLike<number>): Vector {
   let max = -Infinity;
@@ -78,15 +78,15 @@ export function softmax(values: ArrayLike<number>): Vector {
 }
 
 /**
- * Cross-entropy su softmax, per la classificazione ("quale azione?").
- * Il target è il one-hot della classe giusta (o una distribuzione).
+ * Cross-entropy over softmax, for classification ("which action?").
+ * The target is the one-hot vector of the correct class (or a distribution).
  *
  *     p = softmax(o),   L = -Σ_i t_i · log p_i
  *     ∂L/∂o_i = p_i - t_i
  *
- * La derivata è sorprendentemente semplice: "quanto ho dato a ogni classe
- * meno quanto avrei dovuto dare". Va usata con l'ultimo strato *lineare*:
- * la softmax sta dentro la loss.
+ * The derivative is surprisingly simple: "how much I gave to each class
+ * minus how much I should have given". It must be used with a *linear* last layer:
+ * the softmax lives inside the loss.
  */
 export const softmaxCrossEntropy: Loss = {
   name: 'softmax-cross-entropy',
@@ -113,10 +113,10 @@ export const softmaxCrossEntropy: Loss = {
 };
 
 // ---------------------------------------------------------------------------
-// Gradienti
+// Gradients
 // ---------------------------------------------------------------------------
 
-/** Gradienti di uno strato: stessa forma dei suoi pesi e dei suoi bias. */
+/** Gradients of a layer: same shape as its weights and its biases. */
 export interface LayerGradients {
   readonly weights: Matrix;
   readonly biases: Vector;
@@ -124,7 +124,7 @@ export interface LayerGradients {
 
 export type Gradients = LayerGradients[];
 
-/** Gradienti tutti a zero, con la forma della rete (per accumulare su un batch). */
+/** All-zero gradients, with the network's shape (for accumulating over a batch). */
 export function zeroGradients(shape: NetworkShape): Gradients {
   const grads: Gradients = [];
   for (let l = 1; l < shape.sizes.length; l += 1) {
@@ -136,18 +136,18 @@ export function zeroGradients(shape: NetworkShape): Gradients {
 }
 
 /**
- * Backpropagation per un singolo esempio.
+ * Backpropagation for a single example.
  *
- * Partendo dall'uscita, per ogni strato l (dall'ultimo al primo):
+ * Starting from the output, for each layer l (from the last to the first):
  *
- *     δ_l   = ∂L/∂a_l ⊙ f_l'(z_l)        errore "dentro" i neuroni dello strato
- *     ∂L/∂W_l = δ_l ⊗ a_{l-1}           (prodotto esterno)
+ *     δ_l   = ∂L/∂a_l ⊙ f_l'(z_l)        error "inside" the layer's neurons
+ *     ∂L/∂W_l = δ_l ⊗ a_{l-1}           (outer product)
  *     ∂L/∂b_l = δ_l
- *     ∂L/∂a_{l-1} = W_lᵀ · δ_l           errore passato allo strato precedente
+ *     ∂L/∂a_{l-1} = W_lᵀ · δ_l           error passed on to the previous layer
  *
- * È solo la regola della catena applicata strato per strato: ogni strato
- * riceve "quanto la loss cambia se cambio la mia uscita" e lo trasforma in
- * "quanto cambia se cambio i miei pesi" e "se cambia il mio ingresso".
+ * It is just the chain rule applied layer by layer: each layer
+ * receives "how much the loss changes if I change my output" and turns it into
+ * "how much it changes if I change my weights" and "if my input changes".
  */
 export function backward(
   net: Network,
@@ -156,7 +156,7 @@ export function backward(
   loss: Loss = mse,
 ): Gradients {
   const grads = zeroGradients(net.shape);
-  let dA = loss.gradient(result.output, target); // ∂L/∂a dell'ultimo strato
+  let dA = loss.gradient(result.output, target); // ∂L/∂a of the last layer
 
   for (let l = net.layers.length - 1; l >= 0; l -= 1) {
     const layer = net.layers[l]!;
@@ -182,7 +182,7 @@ export function backward(
   return grads;
 }
 
-/** acc += g · k (per sommare i gradienti di più esempi). */
+/** acc += g · k (to sum the gradients of several examples). */
 export function accumulateGradients(acc: Gradients, g: Gradients, k = 1): void {
   for (let l = 0; l < acc.length; l += 1) {
     addScaledInPlace(acc[l]!.weights.data, g[l]!.weights.data, k);
@@ -190,7 +190,7 @@ export function accumulateGradients(acc: Gradients, g: Gradients, k = 1): void {
   }
 }
 
-/** Un passo di discesa del gradiente:  w ← w - η · ∂L/∂w  per ogni peso e bias. */
+/** One gradient descent step:  w ← w - η · ∂L/∂w  for every weight and bias. */
 export function applyGradients(net: Network, grads: Gradients, learningRate: number): void {
   for (let l = 0; l < net.layers.length; l += 1) {
     addScaledInPlace(net.layers[l]!.weights.data, grads[l]!.weights.data, -learningRate);
@@ -198,7 +198,7 @@ export function applyGradients(net: Network, grads: Gradients, learningRate: num
   }
 }
 
-/** Gradienti in un vettore piatto, nello stesso ordine di `encode` (W1, b1, W2, b2, ...). */
+/** Gradients in a flat vector, in the same order as `encode` (W1, b1, W2, b2, ...). */
 export function flattenGradients(grads: Gradients, shape: NetworkShape): Float64Array {
   const flat = new Float64Array(parameterCount(shape));
   let offset = 0;
@@ -212,7 +212,7 @@ export function flattenGradients(grads: Gradients, shape: NetworkShape): Float64
 }
 
 // ---------------------------------------------------------------------------
-// Addestramento
+// Training
 // ---------------------------------------------------------------------------
 
 export interface Sample {
@@ -220,12 +220,12 @@ export interface Sample {
   readonly target: ArrayLike<number>;
 }
 
-/** Loss di un singolo esempio (solo forward, nessun aggiornamento). */
+/** Loss of a single example (forward only, no update). */
 export function sampleLoss(net: Network, sample: Sample, loss: Loss = mse): number {
   return loss.value(forward(net, sample.input).output, sample.target);
 }
 
-/** Loss media su un insieme di esempi. */
+/** Mean loss over a set of examples. */
 export function datasetLoss(net: Network, samples: readonly Sample[], loss: Loss = mse): number {
   let sum = 0;
   for (const sample of samples) {
@@ -235,9 +235,9 @@ export function datasetLoss(net: Network, samples: readonly Sample[], loss: Loss
 }
 
 /**
- * Un passo di addestramento su un batch: media dei gradienti degli esempi,
- * poi un solo aggiornamento dei pesi. Restituisce la loss media del batch
- * calcolata *prima* dell'aggiornamento.
+ * One training step on a batch: average of the examples' gradients,
+ * then a single weight update. Returns the batch's mean loss
+ * computed *before* the update.
  */
 export function trainBatch(
   net: Network,
@@ -246,7 +246,7 @@ export function trainBatch(
   loss: Loss = mse,
 ): number {
   if (batch.length === 0) {
-    throw new RangeError('trainBatch: batch vuoto');
+    throw new RangeError('trainBatch: empty batch');
   }
   const total = zeroGradients(net.shape);
   let lossSum = 0;
@@ -263,6 +263,6 @@ export function trainBatch(
 
 function assertSameLength(output: Vector, target: ArrayLike<number>): void {
   if (output.length !== target.length) {
-    throw new RangeError(`Output di lunghezza ${output.length}, target di lunghezza ${target.length}`);
+    throw new RangeError(`Output of length ${output.length}, target of length ${target.length}`);
   }
 }

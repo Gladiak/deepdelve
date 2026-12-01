@@ -10,14 +10,14 @@ const teacherOf = (config = CLASSIC_CONFIG, seed = 1) =>
   mlpBrainFromGenome(encode(createNetwork(brainShape(config), new Rng(seed))), config);
 
 describe('imitation learning', () => {
-  it('demoInput aggiunge la memoria dell\'azione precedente', () => {
+  it('demoInput adds the memory of the previous action', () => {
     const sensors = new Float64Array([0.5, 0.25]);
     expect(Array.from(demoInput(sensors, null, 'none'))).toEqual([0.5, 0.25]);
     expect(Array.from(demoInput(sensors, null, 'action'))).toEqual([0.5, 0.25, 0, 0, 0, 0, 0]);
     expect(Array.from(demoInput(sensors, 2, 'action'))).toEqual([0.5, 0.25, 0, 0, 1, 0, 0]);
   });
 
-  it('registra una decisione per ogni tick dell\'insegnante', () => {
+  it('records one decision for every tick of the teacher', () => {
     const teacher = teacherOf();
     const maps = mapsFor(1, 0).slice(0, 2);
     const demos = recordTeacher(teacher, maps, CLASSIC_CONFIG);
@@ -25,7 +25,7 @@ describe('imitation learning', () => {
     expect(demos[0]!.input).toHaveLength(35);
   });
 
-  it('l\'allievo impara a imitare l\'insegnante (accuratezza alta)', () => {
+  it('the student learns to imitate the teacher (high accuracy)', () => {
     const teacher = teacherOf(CLASSIC_CONFIG, 2);
     const demos = recordTeacher(teacher, mapsFor(2, 0), CLASSIC_CONFIG);
     const trainer = new ImitationTrainer(demos, CLASSIC_CONFIG, { epochs: 40, seed: 3 });
@@ -36,7 +36,7 @@ describe('imitation learning', () => {
     expect(last.accuracy).toBeGreaterThan(0.9);
   });
 
-  it('DAgger etichetta con l\'insegnante le situazioni dell\'allievo', () => {
+  it('DAgger labels the student\'s situations with the teacher', () => {
     const teacher = teacherOf(DEEP_CONFIG, 4);
     const student = createNetwork(brainShape(DEEP_CONFIG), new Rng(5));
     const demos = recordDagger(teacher.network, student, mapsFor(3, 0, DEEP_CONFIG).slice(0, 1), DEEP_CONFIG);
@@ -45,21 +45,21 @@ describe('imitation learning', () => {
     expect(accuracy(teacher.network, demos)).toBe(1);
   });
 
-  it('file delle partite: salva, ricarica e rifiuta scenari diversi', () => {
+  it('recorded-matches file: saves, reloads and rejects different scenarios', () => {
     const demos = [{ input: new Array(35).fill(0), action: 1 }];
     const file = JSON.parse(JSON.stringify(toDemoFile(demos, CLASSIC_CONFIG)));
     expect(parseDemoFile(file, CLASSIC_CONFIG)).toEqual(demos);
     expect(() => parseDemoFile(file, DEEP_CONFIG)).toThrow(/scenario/);
   });
 
-  it('rifiuta la memoria "hidden"', () => {
+  it('rejects memory "hidden"', () => {
     const hidden = { ...DEEP_CONFIG, sensors: { ...DEEP_CONFIG.sensors, MEMORY: 'hidden' as const } };
     expect(() => new ImitationTrainer([{ input: [], action: 0 }], hidden)).toThrow(/hidden/);
   });
 });
 
-describe('spiegazione della scelta (gradiente × input)', () => {
-  it('rete a strati: coincide con la derivata numerica', async () => {
+describe('explaining the choice (gradient × input)', () => {
+  it('layered network: matches the numeric derivative', async () => {
     const { explain } = await import('../src/agent/explain.ts');
     const { forward } = await import('../src/nn/network.ts');
     const net = createNetwork(brainShape(CLASSIC_CONFIG), new Rng(30));
@@ -77,7 +77,7 @@ describe('spiegazione della scelta (gradiente × input)', () => {
     }
   });
 
-  it('grafo NEAT: coincide con la derivata numerica', async () => {
+  it('NEAT graph: matches the numeric derivative', async () => {
     const { explain } = await import('../src/agent/explain.ts');
     const { InnovationTracker, minimalGenome, mutate, NEAT } = await import('../src/neat/genome.ts');
     const { NeatBrain } = await import('../src/neat/network.ts');

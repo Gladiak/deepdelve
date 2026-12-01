@@ -1,15 +1,15 @@
 /**
- * Operatori genetici (DESIGN.md §5.2). Lavorano su genomi piatti:
- * non sanno nulla di reti, strati o nani.
+ * Genetic operators (DESIGN.md §5.2). They work on flat genomes:
+ * they know nothing about networks, layers or dwarves.
  */
 
 import type { Rng } from '../rng.ts';
 
 /**
- * Selezione a torneo: estrae `k` individui a caso (con ripetizione) e
- * restituisce l'indice del migliore. Con k piccolo anche gli individui
- * mediocri hanno qualche possibilità (diversità); con k grande vince quasi
- * sempre il migliore (pressione selettiva alta).
+ * Tournament selection: draws `k` individuals at random (with replacement) and
+ * returns the index of the best one. With a small k even mediocre individuals
+ * have some chance (diversity); with a large k the best one almost always
+ * wins (high selective pressure).
  */
 export function tournamentSelect(fitness: readonly number[], k: number, rng: Rng): number {
   let best = rng.int(0, fitness.length - 1);
@@ -22,10 +22,10 @@ export function tournamentSelect(fitness: readonly number[], k: number, rng: Rng
   return best;
 }
 
-/** Crossover uniforme: ogni gene del figlio viene, a testa o croce, da uno dei due genitori. */
+/** Uniform crossover: each gene of the child comes, by a coin flip, from one of the two parents. */
 export function uniformCrossover(a: Float64Array, b: Float64Array, rng: Rng): Float64Array {
   if (a.length !== b.length) {
-    throw new RangeError('Crossover tra genomi di lunghezza diversa');
+    throw new RangeError('Crossover between genomes of different length');
   }
   const child = new Float64Array(a.length);
   for (let i = 0; i < a.length; i += 1) {
@@ -34,10 +34,10 @@ export function uniformCrossover(a: Float64Array, b: Float64Array, rng: Rng): Fl
   return child;
 }
 
-/** Crossover a un punto: i geni prima del taglio da `a`, quelli dopo da `b`. */
+/** One-point crossover: the genes before the cut come from `a`, those after it from `b`. */
 export function onePointCrossover(a: Float64Array, b: Float64Array, rng: Rng): Float64Array {
   if (a.length !== b.length) {
-    throw new RangeError('Crossover tra genomi di lunghezza diversa');
+    throw new RangeError('Crossover between genomes of different length');
   }
   const cut = rng.int(1, a.length - 1);
   const child = a.slice();
@@ -46,14 +46,16 @@ export function onePointCrossover(a: Float64Array, b: Float64Array, rng: Rng): F
 }
 
 /**
- * Mutazione gaussiana sul posto: ogni gene, con probabilità `rate`,
- * riceve un piccolo rumore N(0, sigma). Restituisce quanti geni ha cambiato.
+ * In-place Gaussian mutation: each gene, with probability `rate`,
+ * receives a small noise N(0, sigma). Returns how many genes it changed.
  */
-export function mutateInPlace(genome: Float64Array, rate: number, sigma: number, rng: Rng): number {
+export function mutateInPlace(genome: Float64Array, rate: number, sigma: number, rng: Rng, scale?: ArrayLike<number>): number {
   let mutated = 0;
   for (let i = 0; i < genome.length; i += 1) {
     if (rng.next() < rate) {
-      genome[i] = (genome[i] as number) + rng.gaussian(0, sigma);
+      // `scale` (optional) multiplies sigma gene by gene: genes that live on a
+      // different scale (e.g. a layer whose weights were shrunk) mutate in proportion
+      genome[i] = (genome[i] as number) + rng.gaussian(0, sigma * (scale ? (scale[i] as number) : 1));
       mutated += 1;
     }
   }

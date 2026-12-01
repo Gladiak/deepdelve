@@ -19,7 +19,7 @@ import { NeatPopulation } from '../src/neat/population.ts';
 import { parseNeatFile, toNeatFile } from '../src/neat/file.ts';
 import { Rng } from '../src/rng.ts';
 
-/** Genoma minimo 2 input → 1 output, con pesi fissati a mano. */
+/** Minimal genome 2 inputs → 1 output, with hand-set weights. */
 function tiny(): { genome: NeatGenome; tracker: InnovationTracker } {
   const tracker = new InnovationTracker(2, 1);
   const genome = minimalGenome(2, 1, tracker, new Rng(1));
@@ -27,39 +27,39 @@ function tiny(): { genome: NeatGenome; tracker: InnovationTracker } {
   return { genome, tracker };
 }
 
-describe('NEAT: genoma', () => {
-  it('la rete minima collega ogni input e il bias a ogni output', () => {
+describe('NEAT: genome', () => {
+  it('the minimal network connects every input and the bias to every output', () => {
     const tracker = new InnovationTracker(35, 5);
     const genome = minimalGenome(35, 5, tracker, new Rng(2));
     expect(genome.conns).toHaveLength(36 * 5);
     expect(genome.nodes.filter((n) => n.kind === 'hidden')).toHaveLength(0);
   });
 
-  it('stessa struttura nuova → stesso numero di innovazione', () => {
+  it('same new structure → same innovation number', () => {
     const tracker = new InnovationTracker(2, 1);
     expect(tracker.connection(0, 5)).toBe(tracker.connection(0, 5));
     expect(tracker.connection(0, 5)).not.toBe(tracker.connection(1, 5));
     expect(tracker.splitNode(7)).toBe(tracker.splitNode(7));
   });
 
-  it('attivazione: output lineare = somma pesata di input e bias', () => {
+  it('activation: linear output = weighted sum of inputs and bias', () => {
     const { genome } = tiny();
     const values = activate(compile(genome), [1, 1]);
     expect(values.get(3)).toBeCloseTo(0.5 * 1 - 1 * 1 + 0.2 * 1);
   });
 
-  it('aggiungere un nodo spezza una connessione e all\'inizio cambia poco il comportamento', () => {
+  it('adding a node splits a connection and at first barely changes the behavior', () => {
     const { genome, tracker } = tiny();
     const before = activate(compile(genome), [0.3, -0.2]).get(3)!;
     expect(addNode(genome, tracker, new Rng(3))).toBe(true);
     expect(genome.nodes.filter((n) => n.kind === 'hidden')).toHaveLength(1);
     expect(genome.conns.filter((c) => !c.enabled)).toHaveLength(1);
     const after = activate(compile(genome), [0.3, -0.2]).get(3)!;
-    // il nuovo neurone applica tanh: per valori piccoli tanh(x) ≈ x
+    // the new neuron applies tanh: for small values tanh(x) ≈ x
     expect(Math.abs(after - before)).toBeLessThan(0.1);
   });
 
-  it('le nuove connessioni non creano cicli', () => {
+  it('new connections do not create cycles', () => {
     const { genome, tracker } = tiny();
     const rng = new Rng(4);
     for (let i = 0; i < 30; i += 1) {
@@ -74,17 +74,17 @@ describe('NEAT: genoma', () => {
     }
   });
 
-  it('crossover: i geni in comune si allineano per innovazione, i disgiunti vengono dal migliore', () => {
+  it('crossover: matching genes are aligned by innovation, disjoint ones come from the fitter parent', () => {
     const { genome: a, tracker } = tiny();
     const b = structuredClone(a);
-    addNode(a, tracker, new Rng(5)); // a ha geni in più
+    addNode(a, tracker, new Rng(5)); // a has extra genes
     const child = crossover(a, b, new Rng(6));
     expect(child.conns.map((c) => c.innovation)).toEqual(a.conns.map((c) => c.innovation));
     const reverse = crossover(b, a, new Rng(6));
     expect(reverse.conns.map((c) => c.innovation)).toEqual(b.conns.map((c) => c.innovation));
   });
 
-  it('compatibilità: 0 con se stesso, cresce con le differenze strutturali', () => {
+  it('compatibility: 0 with itself, grows with structural differences', () => {
     const { genome: a, tracker } = tiny();
     const b = structuredClone(a);
     expect(compatibility(a, a)).toBe(0);
@@ -93,7 +93,7 @@ describe('NEAT: genoma', () => {
     expect(compatibility(a, b)).toBeGreaterThan(0.5);
   });
 
-  it('la versione veloce dell\'attivazione dà gli stessi valori', () => {
+  it('the fast version of the activation gives the same values', () => {
     const tracker = new InnovationTracker(6, 2);
     const genome = minimalGenome(6, 2, tracker, new Rng(13));
     const rng = new Rng(14);
@@ -107,7 +107,7 @@ describe('NEAT: genoma', () => {
     }
   });
 
-  it('mutate mantiene la rete eseguibile', () => {
+  it('mutate keeps the network executable', () => {
     const tracker = new InnovationTracker(35, 5);
     const genome = minimalGenome(35, 5, tracker, new Rng(9));
     const rng = new Rng(10);
@@ -116,10 +116,10 @@ describe('NEAT: genoma', () => {
   });
 });
 
-describe('NEAT: cervello e popolazione', () => {
+describe('NEAT: brain and population', () => {
   const small: SimConfig = { ...CLASSIC_CONFIG, evolution: { ...CLASSIC_CONFIG.evolution, POPULATION: 30, EVAL_MAPS: 2 } };
 
-  it('il cervello NEAT gioca e produce una traccia a grafo', () => {
+  it('the NEAT brain plays and produces a graph trace', () => {
     const tracker = new InnovationTracker(35, 5);
     const brain = new NeatBrain(minimalGenome(35, 5, tracker, new Rng(11)), CLASSIC_CONFIG);
     const match = new Match(mapsFor(1, 0)[0]!, [brain]);
@@ -130,13 +130,13 @@ describe('NEAT: cervello e popolazione', () => {
     expect(match.done).toBe(true);
   });
 
-  it('memoria "action" nel profondo: 61 input', () => {
+  it('memory "action" in the deep scenario: 61 inputs', () => {
     const tracker = new InnovationTracker(61, 5);
     const brain = new NeatBrain(minimalGenome(61, 5, tracker, new Rng(12)), DEEP_CONFIG);
     expect(brain.inputLabels).toHaveLength(61);
   });
 
-  it('la popolazione è riproducibile e mantiene la dimensione', () => {
+  it('the population is reproducible and keeps its size', () => {
     const run = (): number[] => {
       const pop = new NeatPopulation(5, small);
       return [pop.step(), pop.step(), pop.step()].map((r) => r.stats.max);
@@ -148,7 +148,7 @@ describe('NEAT: cervello e popolazione', () => {
     expect(pop.individuals).toHaveLength(30);
   });
 
-  it('file NEAT: salva, ricarica e gioca uguale', () => {
+  it('NEAT file: saves, reloads and plays the same', () => {
     const pop = new NeatPopulation(6, small);
     const { ranked } = pop.step();
     const file = JSON.parse(JSON.stringify(toNeatFile(ranked[0]!.genome, small, { generation: 0 })));

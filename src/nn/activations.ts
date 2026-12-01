@@ -1,13 +1,13 @@
 /**
- * Funzioni di attivazione e loro derivate.
+ * Activation functions and their derivatives.
  *
- * Un neurone calcola prima la somma pesata z = w·x + b, poi applica una
- * funzione non lineare a = f(z). Senza non linearità, una pila di strati
- * equivarrebbe a un solo strato lineare: è la f che dà potenza alla rete.
+ * A neuron first computes the weighted sum z = w·x + b, then applies a
+ * non-linear function a = f(z). Without non-linearity, a stack of layers
+ * would be equivalent to a single linear layer: it is f that gives the network its power.
  *
- * Per il backward serve f'(z). Per tanh e sigmoid la derivata si esprime in
- * modo comodo usando l'uscita a = f(z) già calcolata nel forward, per questo
- * `derivative` riceve sia z sia a.
+ * The backward pass needs f'(z). For tanh and sigmoid the derivative can be
+ * conveniently expressed using the output a = f(z) already computed in the forward pass,
+ * which is why `derivative` receives both z and a.
  */
 
 export type ActivationName = 'tanh' | 'sigmoid' | 'relu' | 'linear';
@@ -16,18 +16,18 @@ export interface Activation {
   readonly name: ActivationName;
   /** a = f(z) */
   apply(z: number): number;
-  /** f'(z), dati z e a = f(z) */
+  /** f'(z), given z and a = f(z) */
   derivative(z: number, a: number): number;
 }
 
-/** tanh: uscita in (-1, 1), centrata in 0.  f'(z) = 1 - tanh²(z) = 1 - a² */
+/** tanh: output in (-1, 1), centered at 0.  f'(z) = 1 - tanh²(z) = 1 - a² */
 export const tanh: Activation = {
   name: 'tanh',
   apply: (z) => Math.tanh(z),
   derivative: (_z, a) => 1 - a * a,
 };
 
-/** sigmoid: uscita in (0, 1), utile come "probabilità".  f'(z) = σ(z)·(1 - σ(z)) = a·(1 - a) */
+/** sigmoid: output in (0, 1), useful as a "probability".  f'(z) = σ(z)·(1 - σ(z)) = a·(1 - a) */
 export const sigmoid: Activation = {
   name: 'sigmoid',
   apply: (z) => 1 / (1 + Math.exp(-z)),
@@ -35,9 +35,9 @@ export const sigmoid: Activation = {
 };
 
 /**
- * ReLU: max(0, z). Semplice e veloce; per z < 0 il gradiente è zero
- * (il neurone "muore" se resta sempre spento).  f'(z) = 1 se z > 0, altrimenti 0.
- * In z = 0 la derivata non esiste: per convenzione usiamo 0.
+ * ReLU: max(0, z). Simple and fast; for z < 0 the gradient is zero
+ * (the neuron "dies" if it always stays off).  f'(z) = 1 if z > 0, otherwise 0.
+ * At z = 0 the derivative does not exist: by convention we use 0.
  */
 export const relu: Activation = {
   name: 'relu',
@@ -45,7 +45,7 @@ export const relu: Activation = {
   derivative: (z) => (z > 0 ? 1 : 0),
 };
 
-/** Identità: usata in uscita quando vogliamo i valori "grezzi" (es. argmax sulle azioni).  f'(z) = 1 */
+/** Identity: used at the output when we want the "raw" values (e.g. argmax over actions).  f'(z) = 1 */
 export const linear: Activation = {
   name: 'linear',
   apply: (z) => z,
@@ -54,7 +54,7 @@ export const linear: Activation = {
 
 const ACTIVATIONS: Record<ActivationName, Activation> = { tanh, sigmoid, relu, linear };
 
-/** Le reti salvano il nome dell'attivazione (serializzabile); qui lo si traduce nella funzione. */
+/** Networks store the activation's name (serializable); here it is turned into the function. */
 export function getActivation(name: ActivationName): Activation {
   return ACTIVATIONS[name];
 }

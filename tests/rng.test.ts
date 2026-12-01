@@ -6,23 +6,23 @@ function sequence(rng: Rng, n: number): number[] {
 }
 
 describe('Rng', () => {
-  it('stesso seed → stessa sequenza', () => {
+  it('same seed → same sequence', () => {
     expect(sequence(new Rng(42), 100)).toEqual(sequence(new Rng(42), 100));
   });
 
-  it('seed diversi → sequenze diverse', () => {
+  it('different seeds → different sequences', () => {
     expect(sequence(new Rng(1), 10)).not.toEqual(sequence(new Rng(2), 10));
   });
 
-  it('accetta il seed 0 e rifiuta seed non validi', () => {
+  it('accepts seed 0 and rejects invalid seeds', () => {
     expect(() => new Rng(0)).not.toThrow();
     expect(() => new Rng(-1)).toThrow(RangeError);
     expect(() => new Rng(1.5)).toThrow(RangeError);
     expect(() => new Rng(2 ** 32)).toThrow(RangeError);
   });
 
-  it('riproduce lo stream di mulberry32 di nodeDwarves', () => {
-    // Implementazione di riferimento, copiata da nodeDwarves/src/session_random.js
+  it('reproduces the mulberry32 stream of nodeDwarves', () => {
+    // Reference implementation, copied from nodeDwarves/src/session_random.js
     let state = 12345;
     const reference = (): number => {
       state = (state + 0x6d2b79f5) >>> 0;
@@ -37,7 +37,7 @@ describe('Rng', () => {
     }
   });
 
-  it('next() resta in [0, 1)', () => {
+  it('next() stays in [0, 1)', () => {
     const rng = new Rng(7);
     for (let i = 0; i < 10_000; i += 1) {
       const x = rng.next();
@@ -46,7 +46,7 @@ describe('Rng', () => {
     }
   });
 
-  it('int() copre tutto l\'intervallo, estremi inclusi', () => {
+  it('int() covers the whole range, both ends included', () => {
     const rng = new Rng(3);
     const seen = new Set<number>();
     for (let i = 0; i < 2_000; i += 1) {
@@ -58,7 +58,7 @@ describe('Rng', () => {
     expect([...seen].sort((a, b) => a - b)).toEqual([-2, -1, 0, 1, 2, 3]);
   });
 
-  it('gaussian() ha media e deviazione standard attese', () => {
+  it('gaussian() has the expected mean and standard deviation', () => {
     const rng = new Rng(99);
     const n = 50_000;
     const xs = Array.from({ length: n }, () => rng.gaussian(2, 0.5));
@@ -68,7 +68,7 @@ describe('Rng', () => {
     expect(Math.sqrt(variance)).toBeCloseTo(0.5, 1);
   });
 
-  it('getState/fromState riprende la sequenza dallo stesso punto', () => {
+  it('getState/fromState resumes the sequence from the same point', () => {
     const rng = new Rng(2024);
     sequence(rng, 17);
     const saved = rng.getState();
@@ -77,7 +77,7 @@ describe('Rng', () => {
     expect(sequence(Rng.fromState(saved), 20)).toEqual(expected);
   });
 
-  it('shuffle() è una permutazione deterministica', () => {
+  it('shuffle() is a deterministic permutation', () => {
     const a = new Rng(5).shuffle([1, 2, 3, 4, 5, 6, 7, 8]);
     const b = new Rng(5).shuffle([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(a).toEqual(b);
@@ -86,13 +86,13 @@ describe('Rng', () => {
 });
 
 describe('deriveSeed', () => {
-  it('è deterministico e distingue le etichette', () => {
+  it('is deterministic and distinguishes labels', () => {
     expect(deriveSeed(1, 'map', 3)).toBe(deriveSeed(1, 'map', 3));
     expect(deriveSeed(1, 'map', 3)).not.toBe(deriveSeed(1, 'map', 4));
     expect(deriveSeed(1, 'map', 3)).not.toBe(deriveSeed(2, 'map', 3));
   });
 
-  it('produce un intero a 32 bit senza segno', () => {
+  it('produces an unsigned 32-bit integer', () => {
     const s = deriveSeed(123, 'pop', 0);
     expect(Number.isInteger(s)).toBe(true);
     expect(s).toBeGreaterThanOrEqual(0);

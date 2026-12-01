@@ -1,14 +1,14 @@
 /**
- * Operazioni minime su vettori e matrici.
+ * Minimal operations on vectors and matrices.
  *
- * Volutamente semplici: un vettore è un `Float64Array`, una matrice è un
- * `Float64Array` piatto "per righe" (row-major) con le sue dimensioni.
- * Niente ottimizzazioni: ogni funzione deve leggersi come la formula che
- * implementa.
+ * Deliberately simple: a vector is a `Float64Array`, a matrix is a flat
+ * row-major `Float64Array` together with its dimensions.
+ * No optimizations: every function should read like the formula it
+ * implements.
  *
- * Convenzione usata in tutta la libreria `nn`:
- *   una matrice di pesi W ha forma (righe = neuroni in uscita, colonne = neuroni in ingresso),
- *   quindi l'uscita di uno strato è  y = W · x + b.
+ * Convention used throughout the `nn` library:
+ *   a weight matrix W has shape (rows = output neurons, columns = input neurons),
+ *   so the output of a layer is  y = W · x + b.
  */
 
 export type Vector = Float64Array;
@@ -16,12 +16,12 @@ export type Vector = Float64Array;
 export interface Matrix {
   readonly rows: number;
   readonly cols: number;
-  /** Elemento (r, c) in posizione r * cols + c. */
+  /** Element (r, c) at position r * cols + c. */
   readonly data: Float64Array;
 }
 
 // ---------------------------------------------------------------------------
-// Creazione
+// Creation
 // ---------------------------------------------------------------------------
 
 export function vector(length: number): Vector {
@@ -40,7 +40,7 @@ export function cloneMatrix(m: Matrix): Matrix {
   return { rows: m.rows, cols: m.cols, data: m.data.slice() };
 }
 
-/** Riempie la matrice con i valori restituiti, uno per elemento, da `sample`. */
+/** Fills the matrix with the values returned by `sample`, one per element. */
 export function fillMatrix(m: Matrix, sample: () => number): Matrix {
   for (let i = 0; i < m.data.length; i += 1) {
     m.data[i] = sample();
@@ -49,7 +49,7 @@ export function fillMatrix(m: Matrix, sample: () => number): Matrix {
 }
 
 // ---------------------------------------------------------------------------
-// Accesso
+// Access
 // ---------------------------------------------------------------------------
 
 export function get(m: Matrix, r: number, c: number): number {
@@ -61,14 +61,14 @@ export function set(m: Matrix, r: number, c: number, value: number): void {
 }
 
 // ---------------------------------------------------------------------------
-// Prodotti
+// Products
 // ---------------------------------------------------------------------------
 
 /**
  * y = M · x   (M: rows × cols, x: cols, y: rows)
  *
  * y[r] = Σ_c  M[r][c] · x[c]
- * È il cuore del forward: ogni neurone in uscita fa la somma pesata degli ingressi.
+ * This is the heart of the forward pass: every output neuron computes the weighted sum of its inputs.
  */
 export function matVec(m: Matrix, x: Vector): Vector {
   assertLength(x, m.cols, 'matVec');
@@ -88,8 +88,8 @@ export function matVec(m: Matrix, x: Vector): Vector {
  * y = Mᵀ · x   (M: rows × cols, x: rows, y: cols)
  *
  * y[c] = Σ_r  M[r][c] · x[r]
- * Serve nel backward: riporta l'errore di uno strato verso i suoi ingressi
- * "al contrario" lungo gli stessi pesi.
+ * Used in the backward pass: it carries a layer's error back to its inputs,
+ * "in reverse" along the same weights.
  */
 export function matTVec(m: Matrix, x: Vector): Vector {
   assertLength(x, m.rows, 'matTVec');
@@ -105,11 +105,11 @@ export function matTVec(m: Matrix, x: Vector): Vector {
 }
 
 /**
- * M += a ⊗ b   (prodotto esterno: M[r][c] += a[r] · b[c])
+ * M += a ⊗ b   (outer product: M[r][c] += a[r] · b[c])
  *
- * Nel backward il gradiente dei pesi è proprio  δ ⊗ x_in :
- * ogni peso W[r][c] contribuisce all'errore in proporzione a quanto era
- * "acceso" il suo ingresso x_in[c] e a quanto sbagliava il suo neurone δ[r].
+ * In the backward pass the weight gradient is exactly  δ ⊗ x_in :
+ * each weight W[r][c] contributes to the error in proportion to how "active"
+ * its input x_in[c] was and to how wrong its neuron δ[r] was.
  */
 export function addOuterInPlace(m: Matrix, a: Vector, b: Vector): void {
   assertLength(a, m.rows, 'addOuterInPlace (a)');
@@ -133,10 +133,10 @@ export function dot(a: Vector, b: Vector): number {
 }
 
 // ---------------------------------------------------------------------------
-// Operazioni elemento per elemento
+// Element-wise operations
 // ---------------------------------------------------------------------------
 
-/** a + b (nuovo vettore). */
+/** a + b (new vector). */
 export function add(a: Vector, b: Vector): Vector {
   assertLength(b, a.length, 'add');
   const out = vector(a.length);
@@ -146,7 +146,7 @@ export function add(a: Vector, b: Vector): Vector {
   return out;
 }
 
-/** a - b (nuovo vettore). */
+/** a - b (new vector). */
 export function sub(a: Vector, b: Vector): Vector {
   assertLength(b, a.length, 'sub');
   const out = vector(a.length);
@@ -156,7 +156,7 @@ export function sub(a: Vector, b: Vector): Vector {
   return out;
 }
 
-/** a ⊙ b, prodotto di Hadamard (nuovo vettore). */
+/** a ⊙ b, Hadamard product (new vector). */
 export function hadamard(a: Vector, b: Vector): Vector {
   assertLength(b, a.length, 'hadamard');
   const out = vector(a.length);
@@ -166,12 +166,12 @@ export function hadamard(a: Vector, b: Vector): Vector {
   return out;
 }
 
-/** a · k (nuovo vettore). */
+/** a · k (new vector). */
 export function scale(a: Vector, k: number): Vector {
   return a.map((v) => v * k);
 }
 
-/** target += source · k, sul posto. Va bene sia per vettori sia per `matrix.data`. */
+/** target += source · k, in place. Works both for vectors and for `matrix.data`. */
 export function addScaledInPlace(target: Float64Array, source: Float64Array, k: number): void {
   assertLength(source, target.length, 'addScaledInPlace');
   for (let i = 0; i < target.length; i += 1) {
@@ -179,10 +179,10 @@ export function addScaledInPlace(target: Float64Array, source: Float64Array, k: 
   }
 }
 
-/** Indice del valore massimo (a parità vince il primo). */
+/** Index of the maximum value (on ties the first one wins). */
 export function argmax(a: ArrayLike<number>): number {
   if (a.length === 0) {
-    throw new RangeError('argmax di un vettore vuoto');
+    throw new RangeError('argmax of an empty vector');
   }
   let best = 0;
   for (let i = 1; i < a.length; i += 1) {
@@ -197,6 +197,6 @@ export function argmax(a: ArrayLike<number>): number {
 
 function assertLength(v: ArrayLike<number>, expected: number, where: string): void {
   if (v.length !== expected) {
-    throw new RangeError(`${where}: lunghezza ${v.length}, attesa ${expected}`);
+    throw new RangeError(`${where}: length ${v.length}, expected ${expected}`);
   }
 }

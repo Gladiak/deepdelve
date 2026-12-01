@@ -1,14 +1,14 @@
 /**
- * "Perché ha scelto questa azione?" in forma di testo, per il terminale.
+ * "Why did it choose this action?" as text, for the terminal.
  *
- * Per ogni input si calcola quanto ha spinto l'uscita dell'azione scelta:
+ * For each input we compute how much it pushed the chosen action's output:
  *
- *     contributo_i = x_i · ∂out/∂x_i
+ *     contribution_i = x_i · ∂out/∂x_i
  *
- * (gradiente × input, una misura di "salienza" molto usata). La derivata si
- * ottiene con la stessa regola della catena della backpropagation, partendo
- * dall'uscita scelta e tornando verso gli input. Un contributo positivo ha
- * spinto verso quell'azione, uno negativo contro.
+ * (gradient × input, a widely used "saliency" measure). The derivative comes
+ * from the same chain rule as backpropagation, starting from the chosen output
+ * and going back toward the inputs. A positive contribution pushed toward that
+ * action, a negative one against it.
  */
 
 import { getActivation } from '../nn/activations.ts';
@@ -54,12 +54,12 @@ function graphInputGradient(trace: GraphTrace, chosen: number): Float64Array {
   const grad = new Map<number, number>(trace.nodes.map((n) => [n.id, 0]));
   grad.set(outputs[chosen]!.id, 1);
   const byId = new Map(trace.nodes.map((n) => [n.id, n]));
-  // dai nodi più profondi verso gli input: ogni nodo passa il suo gradiente a chi lo alimenta
+  // from the deepest nodes toward the inputs: each node passes its gradient to the nodes feeding it
   const order = [...trace.nodes].sort((a, b) => b.layer - a.layer || (a.kind === 'output' ? -1 : 1));
   for (const node of order) {
     const g = grad.get(node.id) ?? 0;
     if (g === 0 || node.kind === 'input' || node.kind === 'bias') continue;
-    const local = node.kind === 'hidden' ? 1 - node.value * node.value : 1; // tanh' oppure lineare
+    const local = node.kind === 'hidden' ? 1 - node.value * node.value : 1; // tanh' or linear
     for (const e of trace.edges) {
       if (e.to === node.id && byId.has(e.from)) {
         grad.set(e.from, (grad.get(e.from) ?? 0) + g * local * e.weight);

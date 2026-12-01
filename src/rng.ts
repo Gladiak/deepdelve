@@ -1,12 +1,12 @@
 /**
- * Generatore di numeri casuali con seed.
+ * Seeded random number generator.
  *
- * Ogni parte stocastica del progetto riceve un `Rng` passato esplicitamente:
- * niente `Math.random()`, così ogni run è riproducibile a partire dal seed.
+ * Every stochastic part of the project receives an explicitly passed `Rng`:
+ * no `Math.random()`, so every run is reproducible from its seed.
  *
- * L'algoritmo è mulberry32, portato da nodeDwarves (`src/session_random.js`).
- * È piccolo, veloce e ha uno stato di soli 32 bit, che si può salvare e
- * ripristinare con `getState()` / `fromState()`.
+ * The algorithm is mulberry32, ported from nodeDwarves (`src/session_random.js`).
+ * It is small, fast and has a state of only 32 bits, which can be saved and
+ * restored with `getState()` / `fromState()`.
  */
 
 const UINT32_RANGE = 4294967296; // 2^32
@@ -24,14 +24,14 @@ export class Rng {
 
   constructor(seed: number) {
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
-      throw new RangeError(`Il seed deve essere un intero tra 0 e 2^32-1, ricevuto ${seed}`);
+      throw new RangeError(`The seed must be an integer between 0 and 2^32-1, got ${seed}`);
     }
     this.seed = seed;
     this.state = seed;
     this.drawCount = 0;
   }
 
-  /** Ricrea un generatore esattamente nel punto in cui era stato salvato. */
+  /** Recreates a generator exactly at the point where it was saved. */
   static fromState(saved: RngState): Rng {
     const rng = new Rng(saved.seed);
     rng.state = saved.state >>> 0;
@@ -43,12 +43,12 @@ export class Rng {
     return { seed: this.seed, state: this.state, draws: this.drawCount };
   }
 
-  /** Numero di estrazioni fatte finora (utile per il debug della riproducibilità). */
+  /** Number of draws made so far (useful for debugging reproducibility). */
   get draws(): number {
     return this.drawCount;
   }
 
-  /** Float uniforme in [0, 1). Passo base di mulberry32. */
+  /** Uniform float in [0, 1). Basic mulberry32 step. */
   next(): number {
     this.state = (this.state + 0x6d2b79f5) >>> 0;
     this.drawCount += 1;
@@ -58,48 +58,48 @@ export class Rng {
     return ((t ^ (t >>> 14)) >>> 0) / UINT32_RANGE;
   }
 
-  /** Float uniforme in [min, max). */
+  /** Uniform float in [min, max). */
   range(min: number, max: number): number {
     return min + (max - min) * this.next();
   }
 
-  /** Intero uniforme in [min, max], estremi inclusi. */
+  /** Uniform integer in [min, max], both ends included. */
   int(min: number, max: number): number {
     if (!Number.isInteger(min) || !Number.isInteger(max) || max < min) {
-      throw new RangeError(`Intervallo intero non valido: [${min}, ${max}]`);
+      throw new RangeError(`Invalid integer range: [${min}, ${max}]`);
     }
     return min + Math.floor(this.next() * (max - min + 1));
   }
 
-  /** true con probabilità p. */
+  /** true with probability p. */
   chance(p: number): boolean {
     return this.next() < p;
   }
 
   /**
-   * Campione da una normale N(mean, sigma²) con la trasformata di Box–Muller.
+   * Sample from a normal N(mean, sigma²) with the Box–Muller transform.
    *
-   * Da due uniformi u1, u2 in (0, 1]:
-   *   z = sqrt(-2 ln u1) · cos(2π u2)  è distribuito come N(0, 1).
-   * La trasformata ne produce due; per semplicità ne usiamo uno solo
-   * e scartiamo l'altro, così lo stato dipende solo dal numero di chiamate.
+   * From two uniforms u1, u2 in (0, 1]:
+   *   z = sqrt(-2 ln u1) · cos(2π u2)  is distributed as N(0, 1).
+   * The transform produces two of them; for simplicity we use only one
+   * and discard the other, so the state depends only on the number of calls.
    */
   gaussian(mean = 0, sigma = 1): number {
-    const u1 = 1 - this.next(); // in (0, 1]: evita log(0)
+    const u1 = 1 - this.next(); // in (0, 1]: avoids log(0)
     const u2 = this.next();
     const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
     return mean + sigma * z;
   }
 
-  /** Elemento a caso di un array non vuoto. */
+  /** Random element of a non-empty array. */
   pick<T>(items: readonly T[]): T {
     if (items.length === 0) {
-      throw new RangeError('pick() su un array vuoto');
+      throw new RangeError('pick() on an empty array');
     }
     return items[this.int(0, items.length - 1)] as T;
   }
 
-  /** Mescola l'array sul posto (Fisher–Yates) e lo restituisce. */
+  /** Shuffles the array in place (Fisher–Yates) and returns it. */
   shuffle<T>(items: T[]): T[] {
     for (let i = items.length - 1; i > 0; i -= 1) {
       const j = this.int(0, i);
@@ -112,11 +112,11 @@ export class Rng {
 }
 
 /**
- * Deriva un seed a 32 bit da un seed base e da una lista di "etichette"
- * (es. `deriveSeed(runSeed, 'map', generation, mapIndex)`).
+ * Derives a 32-bit seed from a base seed and a list of "labels"
+ * (e.g. `deriveSeed(runSeed, 'map', generation, mapIndex)`).
  *
- * Usa l'hash FNV-1a (lo stesso usato in nodeDwarves per i nomi dei luoghi):
- * etichette diverse danno stream indipendenti, sempre riproducibili.
+ * Uses the FNV-1a hash (the same one used in nodeDwarves for place names):
+ * different labels give independent streams, always reproducible.
  */
 export function deriveSeed(base: number, ...parts: ReadonlyArray<string | number>): number {
   const FNV_OFFSET = 2166136261;

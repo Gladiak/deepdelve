@@ -1,17 +1,17 @@
 /**
- * Popolazione NEAT: speciazione, fitness condivisa, riproduzione per specie.
+ * NEAT population: speciation, fitness sharing, reproduction by species.
  *
- * Perché le specie? Una mutazione strutturale (un neurone nuovo) all'inizio
- * di solito *peggiora* la rete: i pesi attorno non sono ancora adattati. Se
- * competesse subito con tutta la popolazione sparirebbe. Le specie
- * raggruppano reti simili (distanza di compatibilità sotto soglia) e ogni
- * specie compete soprattutto al suo interno: le innovazioni hanno qualche
- * generazione per maturare.
+ * Why species? A structural mutation (a new neuron) at first usually
+ * makes the network *worse*: the surrounding weights are not adapted yet. If
+ * it had to compete right away with the whole population it would disappear. Species
+ * group similar networks (compatibility distance below a threshold) and each
+ * species competes mostly within itself: innovations get a few
+ * generations to mature.
  *
- * Fitness condivisa: la fitness di ogni individuo si divide per la
- * dimensione della sua specie, quindi nessuna specie può occupare tutta la
- * popolazione. I figli di ogni specie sono proporzionali alla sua fitness
- * condivisa totale.
+ * Fitness sharing: each individual's fitness is divided by the
+ * size of its species, so no species can take over the whole
+ * population. The offspring of each species are proportional to its total
+ * shared fitness.
  */
 
 import { brainInputLabels } from '../agent/brain.ts';
@@ -132,7 +132,7 @@ export class NeatPopulation {
     return { stats, ranked };
   }
 
-  /** Assegna ogni individuo alla prima specie compatibile (o a una nuova) e adatta la soglia. */
+  /** Assigns each individual to the first compatible species (or to a new one) and adapts the threshold. */
   private speciate(): void {
     for (const s of this.species) {
       s.members = [];
@@ -154,7 +154,7 @@ export class NeatPopulation {
         s.lastImproved = this.generation;
       }
     }
-    // troppe specie → soglia più alta; troppo poche → più bassa
+    // too many species → higher threshold; too few → lower
     const step = this.neat.THRESHOLD_STEP;
     if (this.species.length > this.neat.TARGET_SPECIES) {
       this.threshold += step;
@@ -168,14 +168,14 @@ export class NeatPopulation {
     const minFitness = Math.min(...this.individuals.map((i) => i.fitness));
     const globalBest = this.individuals.reduce((a, b) => (b.fitness > a.fitness ? b : a));
 
-    // le specie ferme da troppo tempo non si riproducono (tranne le 2 migliori)
+    // species stagnating for too long do not reproduce (except the best 2)
     const byBest = [...this.species].sort((a, b) => b.bestFitness - a.bestFitness);
     const alive = byBest.filter((s, rank) => rank < 2 || this.generation - s.lastImproved <= this.neat.STAGNATION);
 
-    // fitness condivisa: media della fitness (resa positiva) dei membri
+    // shared fitness: mean of the members' fitness (made positive)
     const scores = alive.map((s) => mean(s.members.map((m) => m.fitness - minFitness + 1e-3)));
     const total = scores.reduce((a, b) => a + b, 0);
-    const slots = POPULATION - 1; // un posto per il migliore assoluto, intatto
+    const slots = POPULATION - 1; // one slot for the overall best, untouched
     const raw = scores.map((score) => (score / total) * slots);
     const counts = raw.map(Math.floor);
     let left = slots - counts.reduce((a, b) => a + b, 0);

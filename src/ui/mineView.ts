@@ -1,9 +1,9 @@
 /**
- * Vista della miniera su canvas (DESIGN.md §6.1).
+ * Canvas view of the mine (DESIGN.md §6.1).
  *
- * Disegna la griglia del nano selezionato (ogni nano scava la propria copia
- * della mappa) e sopra tutti i nani: il selezionato in evidenza, gli altri
- * come "fantasmi" semitrasparenti.
+ * Draws the selected dwarf's grid (each dwarf digs its own copy of the map)
+ * and all the dwarves on top: the selected one highlighted, the others as
+ * semi-transparent "ghosts".
  */
 
 import { nearestGold, NEIGHBORS, viewOffsets } from '../agent/sensors.ts';
@@ -17,27 +17,27 @@ export interface DwarfMarker {
   readonly y: number;
   readonly alive: boolean;
   readonly selected: boolean;
-  /** Nano di un'altra partita (un'altra copia della mappa): disegnato semitrasparente. */
+  /** Dwarf from another match (another copy of the map): drawn semi-transparent. */
   readonly ghost: boolean;
-  /** Colore del cappuccio (per distinguere i nani nella stessa miniera). */
+  /** Hood color (to tell apart dwarves in the same mine). */
   readonly color?: string;
 }
 
 export interface MineOverlay {
-  /** Celle visitate dal nano selezionato (scia). */
+  /** Cells visited by the selected dwarf (trail). */
   readonly visited?: Uint8Array;
-  /** Mostra cosa "sente" il nano in questa posizione: i vicini e l'oro nel raggio. */
+  /** Shows what the dwarf "senses" at this position: its neighbors and the gold within range. */
   readonly senseFrom?: Point;
   readonly senseRadius?: number;
-  /** Come vede il nano: celle della griglia o raggi (con la loro lunghezza). */
+  /** How the dwarf sees: grid cells or rays (with their length). */
   readonly senseView?: ViewMode;
   readonly rayLength?: number;
-  /** Crolli in arrivo: area e tick mancanti. */
+  /** Upcoming collapses: area and ticks left. */
   readonly collapses?: ReadonlyArray<{ readonly x: number; readonly y: number; readonly ticksLeft: number }>;
   readonly collapseRadius?: number;
 }
 
-// La miniera è una scena scura in entrambi i temi: colori fissi.
+// The mine is a dark scene in both themes: fixed colors.
 const TILE_COLORS: Record<Tile, string> = {
   [Tile.EMPTY]: '#2b211a',
   [Tile.DIRT]: '#7a5534',
@@ -47,6 +47,8 @@ const TILE_COLORS: Record<Tile, string> = {
   [Tile.MUSHROOM]: '#2b211a',
   [Tile.WATER]: '#1f4f7a',
   [Tile.UNSTABLE]: '#6f6e78',
+  [Tile.LADDER]: '#2b211a',
+  [Tile.GAS]: '#3a4a26',
 };
 
 export class MineView {
@@ -64,7 +66,7 @@ export class MineView {
     this.ctx = setupCanvas(canvas, this.width, this.height);
   }
 
-  /** Cella sotto il puntatore. */
+  /** Cell under the pointer. */
   cellAt(event: MouseEvent): Point {
     const p = pointerPosition(this.canvas, event, this.width, this.height);
     return { x: Math.floor(p.x / this.cell), y: Math.floor(p.y / this.cell) };
@@ -109,7 +111,7 @@ export class MineView {
       ctx.fillText(String(c.ticksLeft), (c.x + 0.5) * cell, (c.y + 0.5) * cell);
     }
 
-    // prima i fantasmi, poi gli altri, il selezionato sopra a tutti
+    // ghosts first, then the others, the selected one on top of everything
     const rank = (m: DwarfMarker): number => (m.selected ? 2 : m.ghost ? 0 : 1);
     const ordered = [...markers].sort((a, b) => rank(a) - rank(b));
     for (const marker of ordered) {
@@ -122,7 +124,7 @@ export class MineView {
     ctx.fillStyle = TILE_COLORS[tile];
     ctx.fillRect(px, py, cell, cell);
 
-    // piccola variazione deterministica per dare grana a terra e roccia
+    // small deterministic variation to give dirt and rock some grain
     if (tile === Tile.DIRT || tile === Tile.ROCK || tile === Tile.GOLD) {
       const h = ((x * 73856093) ^ (y * 19349663)) >>> 0;
       ctx.fillStyle = tile === Tile.ROCK ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.12)';
@@ -234,12 +236,12 @@ export class MineView {
       return;
     }
 
-    // barba
+    // beard
     ctx.fillStyle = '#e9e2d6';
     ctx.beginPath();
     ctx.arc(cx, cy + 2, 5, 0, Math.PI * 2);
     ctx.fill();
-    // cappuccio
+    // hood
     ctx.fillStyle = marker.color ?? (marker.selected ? '#3fb6e8' : '#c9a227');
     ctx.beginPath();
     ctx.moveTo(cx - 5, cy);
@@ -247,7 +249,7 @@ export class MineView {
     ctx.lineTo(cx + 5, cy);
     ctx.closePath();
     ctx.fill();
-    // occhi
+    // eyes
     ctx.fillStyle = '#1a1410';
     ctx.fillRect(cx - 2.5, cy, 1.5, 1.5);
     ctx.fillRect(cx + 1, cy, 1.5, 1.5);

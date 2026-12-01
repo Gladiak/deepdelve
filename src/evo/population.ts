@@ -1,12 +1,12 @@
 /**
- * Popolazione e ciclo delle generazioni (DESIGN.md §5.1).
+ * Population and generation loop (DESIGN.md §5.1).
  *
- *   1. mappe della generazione da seed(run, generazione)
- *   2. valuta ogni individuo → fitness (media sulle mappe)
- *   3. ordina e registra le statistiche
- *   4. elitismo: i migliori ELITE passano invariati
- *   5. il resto: torneo → crossover → mutazione
- *   6. generazione successiva
+ *   1. the generation's maps from seed(run, generation)
+ *   2. evaluate every individual → fitness (mean over the maps)
+ *   3. sort and record the statistics
+ *   4. elitism: the best ELITE pass on unchanged
+ *   5. the rest: tournament → crossover → mutation
+ *   6. next generation
  */
 
 import { DEFAULT_SIM_CONFIG, type SimConfig } from '../config.ts';
@@ -28,7 +28,7 @@ export interface GenerationStats {
   readonly mean: number;
   readonly median: number;
   readonly min: number;
-  /** Oro medio (sulle mappe) del migliore e media della popolazione. */
+  /** Mean gold (over the maps) of the best individual, and the population mean. */
   readonly bestGold: number;
   readonly meanGold: number;
   readonly bestExplored: number;
@@ -37,7 +37,7 @@ export interface GenerationStats {
 
 export interface GenerationResult {
   readonly stats: GenerationStats;
-  /** Individui valutati, dal migliore al peggiore. */
+  /** Evaluated individuals, from best to worst. */
   readonly ranked: readonly Individual[];
 }
 
@@ -59,14 +59,14 @@ export class Population {
     for (let i = 0; i < size; i += 1) {
       const given = initialGenomes[i];
       if (given && given.length !== expected) {
-        throw new RangeError(`Genoma iniziale di ${given.length} parametri, attesi ${expected}`);
+        throw new RangeError(`Initial genome of ${given.length} parameters, expected ${expected}`);
       }
       const genome = given ? given.slice() : encode(createNetwork(shape, this.rng));
       this.individuals.push({ genome, fitness: 0, evaluation: null });
     }
   }
 
-  /** Valuta tutti gli individui sulle mappe della generazione corrente e li ordina. */
+  /** Evaluates all individuals on the current generation's maps and sorts them. */
   evaluate(): GenerationResult {
     const { EVAL_MAPS } = this.config.evolution;
     const maps = mapsFor(this.runSeed, this.generation, this.config);
@@ -81,7 +81,7 @@ export class Population {
       individual.evaluation = evaluations[i]!;
       individual.fitness = individual.evaluation.fitness;
     });
-    // ordinamento stabile: a parità di fitness resta l'ordine precedente (elite prima)
+    // stable sort: on equal fitness the previous order is kept (elite first)
     this.individuals = this.individuals
       .map((individual, index) => ({ individual, index }))
       .sort((a, b) => b.individual.fitness - a.individual.fitness || a.index - b.index)
@@ -104,7 +104,7 @@ export class Population {
     return { stats, ranked: [...this.individuals] };
   }
 
-  /** Crea la generazione successiva a partire dagli individui già valutati e ordinati. */
+  /** Creates the next generation from the already evaluated and sorted individuals. */
   breed(): void {
     const { POPULATION, ELITE, TOURNAMENT_K, MUT_RATE, MUT_SIGMA, CROSSOVER } = this.config.evolution;
     const crossover = CROSSOVER === 'onePoint' ? onePointCrossover : uniformCrossover;
@@ -125,7 +125,7 @@ export class Population {
     this.generation += 1;
   }
 
-  /** Una generazione completa: valuta, poi prepara la successiva. */
+  /** A complete generation: evaluate, then prepare the next one. */
   step(): GenerationResult {
     const result = this.evaluate();
     this.breed();
