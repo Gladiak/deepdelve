@@ -101,7 +101,9 @@ export const SENSE_INPUTS: Readonly<Record<'waterSmell' | 'canary' | 'echo' | 'm
 export function senseRadius(params: LevelParams, senses: Senses): number {
   const darkness = BASE_SENSE_RADIUS - params.senseRadius;
   const left = senses.lantern ? Math.floor(darkness / 2) : darkness;
-  return BASE_SENSE_RADIUS - left + senses.radiusBonus;
+  // the Blind Depths cap the senses whatever was bought; the lantern still gives one cell
+  const cap = params.senseCap + (senses.lantern ? 1 : 0);
+  return Math.min(cap, BASE_SENSE_RADIUS - left + senses.radiusBonus);
 }
 
 /** The category of a cell for the senses (−1 for bedrock: all zeros). */

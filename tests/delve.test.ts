@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { energyField, generateLevel, guaranteedPath, levelParams } from '../src/delve/levels.ts';
+import { BAND_LEVELS, bandOf, MAX_MEALS, MECHANIC_FROM, energyField, generateLevel, guaranteedPath, levelParams, CYCLE_STEP, ENTRANCE_EXTRA, MAX_CYCLE_STRENGTH, MECHANIC_RAMP, TEACHING_LEVELS, THEMES, TIGHTEN_UNTIL } from '../src/delve/levels.ts';
 import { WORLD, type Action } from '../src/config.ts';
 import { createGrid, getTile, setTile } from '../src/world/grid.ts';
 import { Tile } from '../src/world/tiles.ts';
@@ -14,7 +14,7 @@ import { Rng } from '../src/rng.ts';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Clan, CLAN_RULES, EXAM_ATTEMPTS, examNeeded, genomeFromBase64, genomeToBase64, levelCost, memberName, type HistoryPoint } from '../src/delve/clan.ts';
+import { Clan, CLAN_RULES, EXAM_ATTEMPTS, examNeeded, MAX_REQUIRED_RATE, requiredRate, genomeFromBase64, genomeToBase64, levelCost, memberName, type HistoryPoint } from '../src/delve/clan.ts';
 import { clanView, createDelveHost, type HostResponse } from '../src/delve/host.ts';
 import { loadClan, saveClan } from '../src/delve/save.ts';
 import { outcomeOf, playGame, type BatchOutcomes, type Evaluator } from '../src/delve/evaluate.ts';
@@ -39,6 +39,13 @@ function perfectRun(level: Level, ignoreCollapses: boolean): { escaped: boolean;
   return { escaped: dwarf.escaped, energy: dwarf.energy };
 }
 
+
+/** Makes the frontier's last EXAM_WINDOW exams perfect, so the clan is skilled enough to descend. */
+function passExams(clan: Clan, rate = 1): void {
+  const level = clan.frontier;
+  (clan as unknown as { recentExams: Array<{ level: number; rate: number }> }).recentExams = Array.from({ length: CLAN_RULES.EXAM_WINDOW }, () => ({ level, rate }));
+}
+
 describe('infinite mine: levels', () => {
   it('parameters get harder going down', () => {
     const p1 = levelParams(1);
@@ -49,11 +56,78 @@ describe('infinite mine: levels', () => {
     expect(p10.map.MUSHROOM_DENSITY).toBeLessThan(p1.map.MUSHROOM_DENSITY);
     expect(p10.energyBudget).toBeGreaterThan(p1.energyBudget);
     expect(p1.mechanics).toEqual([]);
-    expect(levelParams(7).mechanics).toEqual(['water']);
-    expect(p10.mechanics).toEqual(['water', 'collapses']);
-    expect(p20.mechanics).toEqual(['water', 'collapses', 'dark', 'gas']);
+    expect(levelParams(4).mechanics).toEqual(['hunger']);
+    expect(levelParams(7).mechanics).toEqual(['hunger', 'water']);
+    expect(p10.mechanics).toEqual(['hunger', 'water', 'collapses']);
+    expect(p20.mechanics).toEqual(['hunger', 'water', 'collapses', 'dark', 'gas']);
     expect(levelParams(13).senseRadius).toBeLessThan(p1.senseRadius);
     expect(() => levelParams(0)).toThrow();
+  });
+
+  it('the tightening stops at TIGHTEN_UNTIL and each mechanic stops growing MECHANIC_RAMP levels after it appears', () => {
+    const at = levelParams(TIGHTEN_UNTIL);
+    for (let level = TIGHTEN_UNTIL + 1; level <= TEACHING_LEVELS; level += 1) {
+      const p = levelParams(level);
+      expect(p.ladderDistance).toBe(at.ladderDistance);
+      expect(p.energyBudget).toBe(at.energyBudget);
+      expect(p.map.ROCK_FRACTION).toBe(at.map.ROCK_FRACTION);
+      expect(p.map.MUSHROOM_DENSITY).toBe(at.map.MUSHROOM_DENSITY);
+    }
+    expect(levelParams(TIGHTEN_UNTIL - 1).energyBudget).toBeLessThan(at.energyBudget);
+    // the last mechanic, gas, appears at 16 and stops growing at the last teaching level
+    expect(TEACHING_LEVELS).toBe(16 + MECHANIC_RAMP);
+    expect(levelParams(TEACHING_LEVELS - 1).gasFraction).toBeLessThan(levelParams(TEACHING_LEVELS).gasFraction);
+  });
+
+  it('past the teaching levels come bands of BAND_LEVELS levels, their themes in turn, stronger each cycle up to a cap', () => {
+    expect(bandOf(TEACHING_LEVELS)).toBeNull();
+    // the band's first level is its entrance: the theme is strongest there, and that is the wall
+    const first = bandOf(TEACHING_LEVELS + 1)!;
+    expect(first).toMatchObject({ index: 0, theme: 'flooded', cycle: 0, from: TEACHING_LEVELS + 1, entrance: true, strength: 1 + ENTRANCE_EXTRA.flooded });
+    expect(bandOf(TEACHING_LEVELS + 2)).toMatchObject({ index: 0, entrance: false, strength: 1 });
+    expect(bandOf(TEACHING_LEVELS + BAND_LEVELS)!.index).toBe(0);
+    expect(bandOf(TEACHING_LEVELS + BAND_LEVELS + 1)).toMatchObject({ index: 1, theme: 'collapsing', entrance: true });
+    const cycleLength = THEMES.length * BAND_LEVELS;
+    expect(bandOf(TEACHING_LEVELS + cycleLength + 2)).toMatchObject({ theme: 'flooded', cycle: 1, strength: 1.25 });
+    expect(bandOf(TEACHING_LEVELS + 10 * cycleLength + 2)!.strength).toBe(MAX_CYCLE_STRENGTH);
+    // after the entrance every level of the band is alike
+    const a = levelParams(TEACHING_LEVELS + 2);
+    const b = levelParams(TEACHING_LEVELS + BAND_LEVELS);
+    expect({ ...b, level: 0 }).toEqual({ ...a, level: 0 });
+    expect({ ...levelParams(TEACHING_LEVELS + 1), level: 0, band: null }).not.toEqual({ ...a, level: 0, band: null });
+  });
+
+  it('each theme strengthens its own side of the mine', () => {
+    const settled = levelParams(TEACHING_LEVELS);
+    const full = (theme: (typeof THEMES)[number]): ReturnType<typeof levelParams> =>
+      levelParams(TEACHING_LEVELS + THEMES.indexOf(theme) * BAND_LEVELS + 2);
+    expect(full('flooded').map.WATER_FRACTION).toBeGreaterThan(settled.map.WATER_FRACTION);
+    expect(full('flooded').fords[1]).toBeLessThan(settled.fords[0]);
+    expect(full('collapsing').map.UNSTABLE_FRACTION).toBeGreaterThan(settled.map.UNSTABLE_FRACTION);
+    // the Blind Depths cap the senses even for a clan that bought every sense
+    expect(settled.senseCap).toBe(Infinity);
+    const everything = { ...NO_SENSES, lantern: true, radiusBonus: 6 };
+    expect(senseRadius(full('dark'), everything)).toBeLessThan(senseRadius(settled, everything));
+    expect(senseRadius(full('dark'), everything)).toBe(full('dark').senseCap + 1);
+    expect(full('gassy').gasFraction).toBeGreaterThan(settled.gasFraction);
+    expect(full('gassy').world.GAS_COST).toBeGreaterThan(settled.world.GAS_COST);
+    // and the gas is in the dirt too, so it can't be dug around
+    expect(settled.gasInDirt).toBe(0);
+    expect(full('gassy').gasInDirt).toBeGreaterThan(0);
+    expect(full('narrow').energyBudget).toBeGreaterThan(settled.energyBudget);
+    expect(full('narrow').ladderDistance).toBeGreaterThan(settled.ladderDistance);
+    // and leaves the rest as it was
+    expect(full('flooded').senseCap).toBe(settled.senseCap);
+    expect(full('dark').map).toEqual(settled.map);
+  });
+
+  it('the requirement stops at MAX_REQUIRED_RATE and the cost grows like the income', () => {
+    expect(requiredRate(1)).toBe(0.3);
+    expect(requiredRate(7)).toBeCloseTo(MAX_REQUIRED_RATE, 10);
+    expect(requiredRate(1000)).toBe(MAX_REQUIRED_RATE);
+    // cost / depth bonus is the same at every level
+    const ratio = (n: number): number => levelCost(n) / (1 + CLAN_RULES.DEPTH_BONUS * (n - 1));
+    for (const n of [10, 100, 1000]) expect(ratio(n)).toBeCloseTo(ratio(1), 0);
   });
 
   it('same arguments, same variant; different variants, different maps', () => {
@@ -67,13 +141,58 @@ describe('infinite mine: levels', () => {
     expect(exam.map.grid.cells).not.toEqual(a.map.grid.cells);
   });
 
-  it('the ladder is below the start and reachable within the budget', () => {
+  it('the ladder is below the start and reachable within the budget, or out of reach without eating (hunger)', () => {
     for (const n of [1, 5, 9, 12, 16, 25]) {
-      const level = generateLevel(1, n, 'train', 0);
-      expect(getTile(level.map.grid, level.ladder.x, level.ladder.y)).toBe(Tile.LADDER);
-      expect(level.ladder.y).toBeGreaterThan(level.map.start.y);
-      const fromStart = energyField(level.map.grid, level.map.start, level.params.world);
-      expect(fromStart[level.ladder.y * level.map.grid.width + level.ladder.x]).toBeLessThanOrEqual(level.params.world.START_ENERGY * level.params.energyBudget);
+      for (let v = 0; v < 4; v += 1) {
+        const level = generateLevel(1, n, 'train', v);
+        expect(getTile(level.map.grid, level.ladder.x, level.ladder.y)).toBe(Tile.LADDER);
+        expect(level.ladder.y).toBeGreaterThan(level.map.start.y);
+        const fromStart = energyField(level.map.grid, level.map.start, level.params.world);
+        const cost = fromStart[level.ladder.y * level.map.grid.width + level.ladder.x]!;
+        const { START_ENERGY } = level.params.world;
+        if (level.meals.length === 0) expect(cost).toBeLessThanOrEqual(START_ENERGY * level.params.energyBudget);
+        else expect(cost).toBeGreaterThanOrEqual(START_ENERGY * level.params.hunger);
+      }
+    }
+  });
+
+  it('hunger: from level 4 the dwarves set out hungrier and many ladders can only be reached by eating on the way', () => {
+    for (let n = 1; n < MECHANIC_FROM.hunger; n += 1) {
+      expect(levelParams(n).farShare).toBe(0);
+      expect(levelParams(n).world.START_ENERGY).toBe(WORLD.START_ENERGY);
+      expect(generateLevel(1, n, 'train', 0).meals).toEqual([]);
+    }
+    expect(levelParams(MECHANIC_FROM.hunger).world.START_ENERGY).toBeLessThan(WORLD.START_ENERGY);
+    expect(levelParams(TEACHING_LEVELS).world.START_ENERGY).toBeLessThan(levelParams(MECHANIC_FROM.hunger).world.START_ENERGY);
+    // far and near ladders both come up: the distance changes a lot from one variant to the next
+    const levels = Array.from({ length: 16 }, (_, v) => generateLevel(2, 12, 'train', v));
+    const far = levels.filter((l) => l.meals.length > 0);
+    expect(far.length).toBeGreaterThan(0);
+    expect(far.length).toBeLessThan(levels.length);
+    for (const level of far) {
+      expect(level.meals.length).toBeLessThanOrEqual(MAX_MEALS);
+      for (const m of level.meals) expect(getTile(level.map.grid, m.x, m.y)).toBe(Tile.MUSHROOM);
+      // the perfect dwarf eats on the way and gets there
+      const result = perfectRun(level, true);
+      expect(result.escaped).toBe(true);
+    }
+    const distance = (l: Level): number => Math.hypot(l.ladder.x - l.map.start.x, l.ladder.y - l.map.start.y);
+    expect(Math.max(...levels.map(distance)) - Math.min(...levels.map(distance))).toBeGreaterThan(10);
+  }, 30_000);
+
+  it('every band theme, at its strongest, still has a solvable variant a perfect dwarf walks to the ladder', () => {
+    // the entrance of each theme in the first cycle at the cap
+    const capCycle = Math.ceil((MAX_CYCLE_STRENGTH - 1) / CYCLE_STEP);
+    const strongest = TEACHING_LEVELS + capCycle * THEMES.length * BAND_LEVELS + 1;
+    for (let t = 0; t < THEMES.length; t += 1) {
+      const n = strongest + t * BAND_LEVELS;
+      expect(bandOf(n)!.strength).toBe(MAX_CYCLE_STRENGTH + ENTRANCE_EXTRA[THEMES[t]!]);
+      for (const kind of ['train', 'exam'] as const) {
+        const level = generateLevel(3, n, kind, 0);
+        const result = perfectRun(level, true);
+        expect(result.escaped, `level ${n} (${THEMES[t]}) ${kind}`).toBe(true);
+        expect(result.energy).toBeGreaterThan(0);
+      }
     }
   });
 
@@ -152,9 +271,9 @@ describe('infinite mine: one brain', () => {
   it('in the dark the senses shrink; lantern and radius lengthen them', () => {
     const dark = levelParams(16);
     expect(senseRadius(levelParams(1), NO_SENSES)).toBe(8);
-    expect(senseRadius(dark, NO_SENSES)).toBe(4);
-    expect(senseRadius(dark, { ...NO_SENSES, lantern: true })).toBe(6);
-    expect(senseRadius(dark, { ...NO_SENSES, radiusBonus: 2 })).toBe(6);
+    expect(senseRadius(dark, NO_SENSES)).toBe(5);
+    expect(senseRadius(dark, { ...NO_SENSES, lantern: true })).toBe(7);
+    expect(senseRadius(dark, { ...NO_SENSES, radiusBonus: 2 })).toBe(7);
   });
 
   it('new neurons do not change the network\'s answers', () => {
@@ -326,7 +445,7 @@ describe('infinite mine: the clan', () => {
     const clan = Clan.create(14);
     for (let i = 0; i < CLAN_RULES.EXAM_EVERY; i += 1) clan.step();
     expect(clan.exam?.level).toBe(1);
-    clan.exam = { ...clan.exam!, rate: 1 };
+    clan.exam = { ...clan.exam!, rate: 1 }; passExams(clan);
     clan.gold = 0;
     expect(clan.descend()).toBe(false);
     clan.gold = levelCost(1) + 5;
@@ -337,6 +456,50 @@ describe('infinite mine: the clan', () => {
     expect(clan.gate().rate).toBeNull(); // the new level needs a new exam
     // from here on, one review map from level 1
     expect(clan.trainLevels().map((l) => l.params.level)).toEqual([2, 2, 1]);
+  });
+
+  it('the descent is decided on the mean of the last EXAM_WINDOW exams of the level, not on one', () => {
+    const clan = Clan.create(14);
+    clan.gold = 1e6;
+    for (let i = 0; i < CLAN_RULES.EXAM_EVERY; i += 1) clan.step();
+    // one exam is not enough, however good
+    clan.exam = { ...clan.exam!, rate: 1 };
+    const recent = (clan as unknown as { recentExams: Array<{ level: number; rate: number }> });
+    recent.recentExams = [{ level: 1, rate: 1 }];
+    expect(clan.gate()).toMatchObject({ rate: null, exams: 1, skillOk: false });
+    // four exams: their mean decides
+    recent.recentExams = [0.1, 0.2, 0.6, 0.3].map((rate) => ({ level: 1, rate }));
+    expect(clan.gate().rate).toBeCloseTo(0.3, 10);
+    expect(clan.gate().skillOk).toBe(requiredRate(1) <= 0.3);
+    recent.recentExams = [0.05, 0.05, 0.05, 0.9].map((rate) => ({ level: 1, rate }));
+    expect(clan.gate().skillOk).toBe(false); // a lucky last exam doesn't open the level
+    // exams of another level don't count, and the window survives a save
+    recent.recentExams = [{ level: 2, rate: 1 }, ...[0.5, 0.5, 0.5, 0.5].map((rate) => ({ level: 1, rate }))].slice(-CLAN_RULES.EXAM_WINDOW);
+    expect(clan.gate().exams).toBe(4);
+    expect(Clan.fromJSON(JSON.parse(JSON.stringify(clan.toJSON()))).gate()).toEqual(clan.gate());
+    // the real exams fill the window
+    const fresh = Clan.create(14);
+    for (let i = 0; i < CLAN_RULES.EXAM_EVERY * CLAN_RULES.EXAM_WINDOW; i += 1) fresh.step();
+    expect(fresh.gate().exams).toBe(CLAN_RULES.EXAM_WINDOW);
+    expect(fresh.gate().rate).not.toBeNull();
+  }, 30_000); // 20 real generations
+
+  it('a clan can be moved to a deep level for experiments, keeping its brains and losing its story', () => {
+    const clan = Clan.create(16);
+    for (let i = 0; i < CLAN_RULES.EXAM_EVERY; i += 1) clan.step();
+    passExams(clan);
+    const genomes = clan.members.map((m) => Array.from(m.genome));
+    clan.moveTo(300);
+    expect(clan.frontier).toBe(300);
+    expect(clan.exam).toBeNull();
+    expect(clan.gate()).toMatchObject({ level: 300, exams: 0, rate: null, skillOk: false });
+    expect(clan.members.map((m) => Array.from(m.genome))).toEqual(genomes);
+    clan.forgetStory();
+    expect([clan.history, clan.chronicle, clan.hall, clan.takeEvents()]).toEqual([[], [], [], []]);
+    const copy = Clan.fromJSON(JSON.parse(JSON.stringify(clan.toJSON())));
+    expect(copy.frontier).toBe(300);
+    expect(copy.trainLevels().map((l) => l.params.level)).toContain(300);
+    expect(() => clan.moveTo(0)).toThrow(RangeError);
   });
 
   it('a lesson: the champion learns from the moves and the student joins the clan', () => {
@@ -379,7 +542,7 @@ describe('infinite mine: engine and screen', () => {
     const ready = (): Clan => {
       const clan = Clan.create(21);
       for (let i = 0; i < CLAN_RULES.EXAM_EVERY; i += 1) clan.step();
-      clan.exam = { ...clan.exam!, rate: 1 };
+      clan.exam = { ...clan.exam!, rate: 1 }; passExams(clan);
       clan.gold = 10_000;
       return clan;
     };
@@ -503,7 +666,7 @@ describe('infinite mine: what the clan has learned', () => {
     const clan = Clan.create(32);
     expect(clan.levelStart).toMatchObject({ level: 1, generation: 0 });
     for (let i = 0; i < CLAN_RULES.EXAM_EVERY; i += 1) clan.step();
-    clan.exam = { ...clan.exam!, rate: 1 };
+    clan.exam = { ...clan.exam!, rate: 1 }; passExams(clan);
     clan.gold = 1000;
     clan.descend();
     expect(clan.levelStart).toMatchObject({ level: 2, generation: CLAN_RULES.EXAM_EVERY });
@@ -527,8 +690,8 @@ describe('infinite mine: what the clan has learned', () => {
   });
 
   it('the exam is a count; the stage shows the exam champion; a descent replays its arrival', () => {
-    expect(EXAM_ATTEMPTS).toBe(80);
-    expect(examNeeded(1)).toBe(24); // 30% of 80
+    expect(EXAM_ATTEMPTS).toBe(160);
+    expect(examNeeded(1)).toBe(48); // 30% of 160
     // a clan whose exam champion reaches the ladder at least once
     const clan = Clan.create(1);
     while (!(clan.exam && clan.exam.champion.arrivals > 0) && clan.generation < 120) clan.step();
@@ -542,11 +705,11 @@ describe('infinite mine: what the clan has learned', () => {
       descentShowcase(from: number): typeof ui.showcase;
       draw(w: number, h: number): Screen;
     };
-    expect(ui.showcase!.names[0]).toMatch(/· exam \d\/8/);
+    expect(ui.showcase!.names[0]).toMatch(/· exam \d+\/16/);
     const text = ui.draw(132, 34).render().replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '');
-    expect(text).toMatch(/exam .* \d+\/80 ≥24/);
+    expect(text).toMatch(/exam .* \d+\/160 ≥48/);
     // the clan goes down: the exam champion enters the hall and replays an arrival
-    clan.exam = { ...clan.exam!, rate: 1 };
+    clan.exam = { ...clan.exam!, rate: 1 }; passExams(clan);
     clan.gold = 1000;
     clan.descend();
     ui.view = clanView(clan);

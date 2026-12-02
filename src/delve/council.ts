@@ -78,8 +78,10 @@ export const COUNCIL = {
  *   1: the first council.
  *   2: each layer mutates on its own scale (the second layer stopped breaking).
  *   3: verdicts on the exam with a fitted trend, purchases on plateaus.
+ *   4: the deep mine (phase 8): the tightening stops at level 9, mechanics
+ *      ramp for 3 levels, requirement capped, 16 exam maps, cost tied to income.
  */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 /** How much an estimate from older rules still counts. */
 export const STALE_WEIGHT = 0.5;

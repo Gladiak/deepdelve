@@ -16,6 +16,7 @@
     "compare": "node scripts/compare.ts",
     "imitate": "node scripts/imitate.ts",
     "delve": "node scripts/delve.ts",
+    "snapshot": "node scripts/snapshot.ts",
     "screenshot": "node scripts/screenshot.ts"
   },
   "devDependencies": {

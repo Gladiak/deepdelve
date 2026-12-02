@@ -18,7 +18,7 @@ import { emitKeypressEvents } from 'node:readline';
 import { Worker } from 'node:worker_threads';
 import { ACTIONS, type Action } from '../config.ts';
 import { explain } from '../agent/explain.ts';
-import { Clan, EXAM_ATTEMPTS, examNeeded, learnedSignals, type ChronicleEvent, type Demo, type EventKind } from '../delve/clan.ts';
+import { Clan, CLAN_RULES, EXAM_ATTEMPTS, examNeeded, learnedSignals, type ChronicleEvent, type Demo, type EventKind } from '../delve/clan.ts';
 import { delveShape } from '../delve/grow.ts';
 import { clanView, PACE, type ClanView, type HostRequest, type HostResponse } from '../delve/host.ts';
 import { generateLevel, MECHANIC_FROM, MIN_MAP, type Level, type MapSize } from '../delve/levels.ts';
@@ -333,7 +333,7 @@ export class DelveApp {
     const view = this.view!;
     const exam = view.exam && view.exam.level === view.frontier ? view.exam : null;
     if (exam) {
-      return { ...exam.champion, caption: `exam ${exam.champion.arrivals}/${EXAM_VARIANTS_SHOWN}` };
+      return { ...exam.champion, caption: `exam ${exam.champion.arrivals}/${CLAN_RULES.EXAM_VARIANTS}` };
     }
     return { ...view.champion, caption: 'training best' };
   }
@@ -679,11 +679,12 @@ export class DelveApp {
     const needed = examNeeded(view.frontier);
     const barW = Math.max(8, w - 22);
     // the exam as a count: not every dwarf has to make it, only `needed` attempts out of EXAM_ATTEMPTS
+    // (the mean of the last EXAM_WINDOW exams)
     line(`exam ${bar(reached / needed, barW)} ${String(reached).padStart(2)}/${EXAM_ATTEMPTS} ≥${needed}`, gate.skillOk ? C.good : C.text);
     line(`gold ${bar(gate.gold / gate.cost, barW)} ${String(Math.floor(gate.gold)).padStart(4)}/${gate.cost}♦`, gate.goldOk ? C.good : C.gold);
     if (gate.ready) line(view.autoDescend ? `▶ descending to level ${view.frontier + 1}…` : `▶ press d to descend to level ${view.frontier + 1}`, C.accent, true);
-    else if (gate.rate === null) line('the exam comes every 5 generations', C.muted);
-    else if (!gate.skillOk) line(`${reached} of ${EXAM_ATTEMPTS} reached the ladder: ${needed} needed`, C.muted);
+    else if (gate.rate === null) line(`exam ${gate.exams} of ${CLAN_RULES.EXAM_WINDOW}: the mean of ${CLAN_RULES.EXAM_WINDOW} decides`, C.muted);
+    else if (!gate.skillOk) line(`last ${CLAN_RULES.EXAM_WINDOW} exams: ${reached} of ${EXAM_ATTEMPTS} on average, ${needed} needed`, C.muted);
     else line('skilled enough: gold is missing', C.muted);
     const council = view.council;
     if (council.on && council.trial) line(`council: judging ${council.trial.item} ${council.trial.done}/${council.trial.window}`, C.accent);

@@ -55,8 +55,12 @@ npm start -- --new --seed 7            # a new clan (overwrites saves/clan.json)
 npm start -- --new --forget            # everything from scratch, the council's experience too (kept as a .bak)
 npm start -- --save saves/altro.json   # another clan in another file
 npm run delve -- --generations 2000    # no graphics: how many generations each level takes
+npm run snapshot -- --load saves/clan.json --save snapshots/deep-clan.json   # a clan's brains without its story
+npm run delve -- --load snapshots/deep-clan.json --level 845 --generations 300   # try a deep level from the snapshot
 npm start -- --workers 4               # the clan's games on 4 threads (0 = all in one thread)
 ```
+
+`snapshots/deep-clan.json` is a clan trained down to level 957 (40,000 generations, every purchase made by the council). Deep levels can be tried from it with `--level` without the whole descent first; `--load` never changes the file unless `--save` names it. To watch it on screen, copy it to another save and open it: `npm start -- --save saves/deep.json` after `cp snapshots/deep-clan.json saves/deep.json`.
 
 The clan's games are played on every core but one by default (`--workers`, for both `npm start` and `npm run delve`). The number of workers changes only the speed, never the results: the same seed gives the same clan with 0, 1 or 11 workers. On an M4 Pro (12 cores) a generation is about 5 times faster with 11 workers than in one thread (DESIGN.md §11.15).
 

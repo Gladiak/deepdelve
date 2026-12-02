@@ -46,7 +46,15 @@ export const CLAN_RULES = {
   TRAIN_POOL: 64,
   EXAM_EVERY: 5,
   EXAM_TOP: 10,
-  EXAM_VARIANTS: 8,
+  /** 16, not 8: with 8 fixed maps one level's exam could be easy and the next hard by chance (§11.16). */
+  EXAM_VARIANTS: 16,
+  /**
+   * The descent is decided on the mean of the last EXAM_WINDOW exams of the
+   * level, not on one. Each exam has new maps, and on the deep levels one
+   * exam swung by ±20 points around the clan's real rate: levels opened on
+   * the first lucky exam, and a wall was luck, not learning (§11.16).
+   */
+  EXAM_WINDOW: 4,
   /**
    * The income: for the best INCOME_TOP, the average gold per map plus
    * ARRIVAL_GOLD for each arrival at the ladder (a skilled clan brings more
@@ -64,9 +72,16 @@ export const CLAN_RULES = {
   CHRONICLE_MAX: 200,
 } as const;
 
-/** Exam arrival rate needed to open the level after `level` (§11.5). */
+/**
+ * The highest requirement. A well-trained, fully equipped clan should reach
+ * about 60% on the deep levels; the requirement stays below that with a
+ * margin, so a good clan passes and the exam's noise doesn't decide (§11.16).
+ */
+export const MAX_REQUIRED_RATE = 0.45;
+
+/** Exam arrival rate needed to open the level after `level` (§11.5): from 30%, 2.5 points per level, up to MAX_REQUIRED_RATE. */
 export function requiredRate(level: number): number {
-  return Math.min(0.85, 0.3 + 0.025 * (level - 1));
+  return Math.min(MAX_REQUIRED_RATE, 0.3 + 0.025 * (level - 1));
 }
 
 /** Attempts at each exam: the best EXAM_TOP dwarves on EXAM_VARIANTS maps. */
@@ -77,9 +92,15 @@ export function examNeeded(level: number): number {
   return Math.ceil(requiredRate(level) * EXAM_ATTEMPTS - 1e-9);
 }
 
-/** Gold needed to open the level after `level` (§11.5). */
+/**
+ * Gold needed to open the level after `level` (§11.5). It grows like the
+ * income's depth bonus, so the generations of income a descent costs stay
+ * the same at every depth: gold is a light brake, never a wall (§11.16).
+ * At 50 · (…) the clan waited for its gold on 636 of 864 levels: the gold,
+ * not the skill, set the pace; 25 makes it a brake again.
+ */
 export function levelCost(level: number): number {
-  return Math.round(50 * 1.2 ** (level - 1));
+  return Math.round(25 * (1 + CLAN_RULES.DEPTH_BONUS * (level - 1)));
 }
 
 export interface Member {
@@ -204,7 +225,10 @@ export interface HallEntry {
 export interface Gate {
   readonly level: number;
   readonly required: number;
+  /** Mean of the frontier's last EXAM_WINDOW exams; null until there are that many. */
   readonly rate: number | null;
+  /** How many of the window's exams the frontier has had (0 to EXAM_WINDOW). */
+  readonly exams: number;
   readonly cost: number;
   readonly gold: number;
   readonly skillOk: boolean;
@@ -249,6 +273,8 @@ export interface ClanSave {
   readonly inputs?: readonly string[];
   readonly members: ReadonlyArray<{ readonly genome: string; readonly given?: string; readonly lineage: string; readonly numeral: number }>;
   readonly exam: ExamResult | null;
+  /** The last exams' rates, for the mean the descent is decided on. Missing in older saves. */
+  readonly recentExams?: ReadonlyArray<{ readonly level: number; readonly rate: number }>;
   readonly bestExam: Record<string, number>;
   readonly firstArrival: number[];
   readonly gateAnnounced: number[];
@@ -301,6 +327,8 @@ export class Clan {
   shape: NetworkShape;
   members: Member[];
   exam: ExamResult | null = null;
+  /** The last EXAM_WINDOW exams (any level: only the frontier's count). */
+  private recentExams: Array<{ level: number; rate: number }> = [];
   history: HistoryPoint[] = [];
   chronicle: ChronicleEvent[] = [];
   hall: HallEntry[] = [];
@@ -377,6 +405,8 @@ export class Clan {
     clan.totalGold = save.totalGold!;
     clan.upgrades = { ...NO_UPGRADES, ...save.upgrades };
     clan.exam = save.exam ? { ...save.exam, champion: { ...save.exam.champion, genome: Array.from(upgrade(save.exam.champion.genome, save.exam.champion.hidden)) } } : null;
+    // older saves knew one exam: it counts as the first of the window
+    clan.recentExams = save.recentExams ? save.recentExams.map((e) => ({ ...e })) : save.exam ? [{ level: save.exam.level, rate: save.exam.rate }] : [];
     clan.bestExam = new Map(Object.entries(save.bestExam ?? {}).map(([k, v]) => [Number(k), v]));
     clan.firstArrival = new Set(save.firstArrival ?? []);
     clan.gateAnnounced = new Set(save.gateAnnounced ?? []);
@@ -411,6 +441,7 @@ export class Clan {
       inputs: [...DELVE_LABELS],
       members: this.members.map((m) => ({ genome: genomeToBase64(m.genome), given: m.given, lineage: m.lineage, numeral: m.numeral })),
       exam: this.exam,
+      recentExams: this.recentExams,
       bestExam: Object.fromEntries(this.bestExam),
       firstArrival: [...this.firstArrival],
       gateAnnounced: [...this.gateAnnounced],
@@ -605,10 +636,19 @@ export class Clan {
     return this.applyExam(this.local.evaluate(this.examBatch()));
   }
 
-  /** The exam's games: the best EXAM_TOP on the EXAM_VARIANTS exam variants of the frontier. */
+  /**
+   * The exam's games: the best EXAM_TOP on EXAM_VARIANTS exam variants of the
+   * frontier, **new ones at every exam** (numbered from the generation, so
+   * nothing to save). With the same 16 maps at every exam, a level whose maps
+   * happened to be hard was a wall forever: measured, a clan that passed the
+   * 20 levels before it in 4 generations each stayed 9300 generations on one
+   * with the same parameters (§11.16). New maps each time measure the skill,
+   * not the luck of one set.
+   */
   examBatch(): PlayBatch {
+    const round = Math.floor(this.generation / CLAN_RULES.EXAM_EVERY);
     const levels: LevelKey[] = [];
-    for (let v = 0; v < CLAN_RULES.EXAM_VARIANTS; v += 1) levels.push({ level: this.frontier, kind: 'exam', variant: v });
+    for (let v = 0; v < CLAN_RULES.EXAM_VARIANTS; v += 1) levels.push({ level: this.frontier, kind: 'exam', variant: round * CLAN_RULES.EXAM_VARIANTS + v });
     return { context: this.playContext(), genomes: this.members.slice(0, CLAN_RULES.EXAM_TOP).map((m) => m.genome), levels };
   }
 
@@ -634,6 +674,7 @@ export class Clan {
       champion: { name: memberName(champion), genome: Array.from(champion.genome), hidden: hiddenOf(this.shape), arrivals: championArrivals },
     };
     this.exam = exam;
+    this.recentExams = [...this.recentExams, { level: this.frontier, rate }].slice(-CLAN_RULES.EXAM_WINDOW);
 
     const previous = this.bestExam.get(this.frontier) ?? 0;
     if (rate > previous) {
@@ -661,13 +702,23 @@ export class Clan {
     return { seed: this.seed, shape: this.shape, upgrades: this.upgrades };
   }
 
+  /** The frontier's last exams, oldest first (at most EXAM_WINDOW). */
+  frontierExams(): number[] {
+    return this.recentExams.filter((e) => e.level === this.frontier).map((e) => e.rate);
+  }
+
+  /**
+   * To descend: the mean of the frontier's last EXAM_WINDOW exams must reach
+   * the requirement (null until there are that many), and the gold the cost.
+   */
   gate(): Gate {
     const required = requiredRate(this.frontier);
-    const rate = this.exam && this.exam.level === this.frontier ? this.exam.rate : null;
+    const exams = this.frontierExams();
+    const rate = exams.length >= CLAN_RULES.EXAM_WINDOW ? exams.reduce((a, b) => a + b, 0) / exams.length : null;
     const cost = levelCost(this.frontier);
     const skillOk = rate !== null && rate >= required;
     const goldOk = this.gold >= cost;
-    return { level: this.frontier, required, rate, cost, gold: this.gold, skillOk, goldOk, ready: skillOk && goldOk };
+    return { level: this.frontier, required, rate, exams: exams.length, cost, gold: this.gold, skillOk, goldOk, ready: skillOk && goldOk };
   }
 
   /** Opens the next level, if the requirement is met. */
@@ -681,7 +732,7 @@ export class Clan {
       name: this.exam.champion.name,
       genome: this.exam.champion.genome,
       hidden: this.exam.champion.hidden,
-      examRate: this.exam.rate,
+      examRate: gate.rate ?? this.exam.rate,
     });
     this.frontier += 1;
     this.exam = null;
@@ -689,6 +740,32 @@ export class Clan {
     this.markLevelStart();
     this.event('level', `The clan descends to level ${this.frontier}. ${this.hall.at(-1)!.name} enters the hall of fame.${newMechanicText(this.frontier)}`);
     return true;
+  }
+
+  /**
+   * Puts the clan straight on `level`, for experiments on deep levels without
+   * the whole descent (scripts/snapshot.ts, `npm run delve -- --level`). The
+   * brains, purchases and gold stay; the exams start over on the new level,
+   * and a purchase the council was judging is dropped (it was judged on
+   * another level).
+   */
+  moveTo(level: number): void {
+    if (!Number.isInteger(level) || level < 1) throw new RangeError(`The level must be a whole number from 1, not ${level}`);
+    this.frontier = level;
+    this.exam = null;
+    this.recentExams = [];
+    this.trial = null;
+    this.levelSince = this.generation;
+    this.markLevelStart();
+    this.event('level', `The clan is moved to level ${level} for an experiment.`);
+  }
+
+  /** Forgets the clan's story (history, chronicle, hall of fame): a snapshot keeps only what plays. */
+  forgetStory(): void {
+    this.history = [];
+    this.chronicle = [];
+    this.hall = [];
+    this.pending = [];
   }
 
   /** Buys an item from the shop. */
@@ -908,6 +985,8 @@ function pct(v: number): string {
 
 function newMechanicText(level: number): string {
   switch (level) {
+    case MECHANIC_FROM.hunger:
+      return ' Here the dwarves set out hungrier, and the ladder can be farther than their energy: the mushrooms on the way are the way down.';
     case 7:
       return ' Here there is water: whoever stays in it too long drowns.';
     case 10:

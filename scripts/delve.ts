@@ -5,6 +5,7 @@
  *   npm run delve -- --generations 3000
  *   npm run delve -- --minutes 10 --buy greedy --save saves/test.json
  *   npm run delve -- --load saves/clan.json --generations 500
+ *   npm run delve -- --load snapshots/deep-clan.json --level 845   start a deep level from a snapshot
  *   npm run delve -- --workers 4            games on 4 worker threads (0: all in this thread)
  *
  * By default the games are played on every core but one (DESIGN.md §11.15);
@@ -35,11 +36,14 @@ const { values } = parseArgs({
     quiet: { type: 'boolean', default: false },
     knowledge: { type: 'string' },
     workers: { type: 'string' },
+    level: { type: 'string' },
   },
 });
 
 const clan = (values.load ? loadClan(values.load) : null) ?? Clan.create(Number(values.seed));
 clan.autoShop = values.buy === 'council';
+// experiments on deep levels: put the clan straight there (scripts/snapshot.ts)
+if (values.level) clan.moveTo(Number(values.level));
 const knowledge = values.knowledge ? loadKnowledge(values.knowledge) : emptyKnowledge();
 const maxGenerations = Number(values.generations);
 const deadline = values.minutes ? Date.now() + Number(values.minutes) * 60_000 : Infinity;

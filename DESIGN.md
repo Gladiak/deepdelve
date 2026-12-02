@@ -474,6 +474,16 @@ Reaching deep levels takes too long: with 200 dwarves and 9 maps a generation co
 
 ---
 
+### Phase 8 — The deep mine: down to level 1000 (§11.16)
+Today the descent stops between levels 12 and 25 (the exam requirement climbs to 85% while every difficulty parameter reaches its maximum by level 28) and, even for a perfect clan, the gold stops it around levels 35–45 (the cost grows 20% per level, the income 15% linearly). The goal: a well-run clan reaches level 1000 in a few hours of play.
+- [x] **8.1 The ceiling:** what exam rate a fully equipped clan reaches, in a fixed number of generations, at the difficulty of levels 12, 16, 20, 25 and 30. *Done when:* a table in §11.16 says which requirement is reachable at which difficulty — ✅ completed: from level 10 on the ceiling is about 20–40%, far below today's 53–85%
+- [x] **8.2 The teaching levels:** the mechanics still arrive one by one in the first levels, the difficulty stops at a value a good clan clears, the requirement stops below the measured ceiling, cost and income grow at the same rate. *Done when:* `npm run delve` with the council takes a clan past the last teaching level, with the curve in §11.16 — ✅ completed: from level 19 every level has the same parameters, and the council's clan reached level 78 in 6000 generations
+- [ ] **8.3 The bands:** after the teaching levels, bands of levels with a theme (flooded, collapsing, dark, gassy, mixed): a short wall at the start of each band, then fast levels. *Done when:* levels are deterministic and solvable in every band, and the clan crosses several bands with a measured wall at each start
+- [ ] **8.4 The descent to 1000:** a full measured descent with the council. *Done when:* level 1000 is reached in a few hours at the normal pace, with the table in §11.16
+- [ ] **8.5 The screen:** the band and its theme on the panel and in the chronicle
+
+*Paused on 2 December 2026, in the middle of 8.3 (hunger and far ladders, iteration 9 in §11.16).*
+
 ## 9. Open questions
 
 Decided:
@@ -572,13 +582,13 @@ Beyond 20 the parameters grow continuously and every 5 levels a variant is added
 
 ### 11.5 The requirement for opening a level
 
-**Skill.** It is measured with an **exam**: the clan's 10 best play on a fixed set of exam variants of the frontier level (for example 8), **different from the training ones**. What is measured is the **ladder arrival rate**: out of 80 attempts, how many arrive. Never-seen exam variants guarantee that the clan has learned rather than memorized. The exam repeats every few generations and the bar shows the latest result.
+**Skill.** It is measured with an **exam**: the clan's 10 best play on a fixed set of exam variants of the frontier level (16 since phase 8, 8 before), **different from the training ones**. What is measured is the **ladder arrival rate**: out of 160 attempts, how many arrive. Never-seen exam variants guarantee that the clan has learned rather than memorized. The exam repeats every few generations and the bar shows the latest result.
 
-**Gold.** Opening the level costs gold, with exponential growth as in incremental games.
+**Gold.** Opening the level costs gold. Until phase 8 it grew exponentially as in incremental games; now it grows like the income (§11.16).
 
-Values tuned with measurements (§11.11, §11.12; the first values were `0.3 + 0.02·n` and `50 · 1.25^(n−1)`):
-- required arrival rate: `R(n) = min(0.85, 0.3 + 0.025·(n−1))`, that is 30% at level 1, 53% at 10, 85% from 23;
-- gold cost: `C(n) = 50 · 1.2^(n−1)`, that is 50 ♦ at level 1, about 260 ♦ at 10 and 1600 at 20.
+Values tuned with measurements (§11.11, §11.12, §11.16; the first values were `0.3 + 0.02·n` and `50 · 1.25^(n−1)`, then `min(0.85, 0.3 + 0.025·(n−1))` and `50 · 1.2^(n−1)` until phase 8):
+- required arrival rate: `R(n) = min(0.45, 0.3 + 0.025·(n−1))`, that is 30% at level 1 and 45% from level 7 on;
+- gold cost: `C(n) = 25 · (1 + 0.15·(n−1))`, the same growth as the income's depth bonus: 25 ♦ at level 1, about 59 at 10, 3,771 at 1000 (it was 50 · … until the bands, §11.16).
 
 **Fitness on the levels** (replaces §5.3 for this mode): a big reward for reaching the ladder, plus a speed reward (energy left), plus the gold. Without the ladder, what counts is how close the dwarf got, so that generation 0 has a step to climb:
 
@@ -672,6 +682,8 @@ The choices made while implementing phase 6, with the measurements behind them:
 
 ### 11.12 The measured curve
 
+> The curve of phase 6. Phase 8 changed levels, requirement and cost: the current curve is in §11.16.
+
 `npm run delve`, clan seed 1, 3000 generations, the clan goes down as soon as it can, ladder hidden (§11.11). Measured on 2026-12-01 with Deep Delve 1.0.0, Node 26. Three ways of buying:
 - **none:** no purchases;
 - **greedy:** an "automatic player" that always buys the cheapest useful item it can afford, keeping half the gold aside for the next level (`--buy greedy`);
@@ -760,3 +772,186 @@ Asked for after playing: "something more automatic, the clan choosing the best t
 Where the rest goes, large clan with 11 workers (147–153 ms): 136 ms waiting for the training games, 2 ms for the exam, 15 ms of sequential work (2%, less than guessed). The queue is not the limit either: groups of 1 dwarf instead of 5 gave the same times. **The limit is the machine:** the same single-thread work run as N independent processes slows each one down by ×1.03 with 4 at once, ×1.30 with 8, ×1.70 with 12 (lower clock with many cores busy, the efficiency cores, shared caches), so 12 cores give about 7× the work of one. The pool reaches about three quarters of that. One worker costs the same as one thread: the pool's own overhead is negligible.
 
 **In practice.** The reference run (`npm run delve -- --generations 400 --buy council`, same output in every case): 83 ms per generation with 1.0.0, 52 ms with the faster code in one thread, 16 ms with 11 workers: ×5.2 in all. In the game the large clan goes from 1.4 to about 7 generations per second, so the fixed pace of 4 generations per second now holds even with 200 dwarves; turbo is about 3.5–5 times faster. On an M4 (4 performance + 6 efficiency cores) expect less, roughly ×3–4: to be measured there.
+
+### 11.16 The deep mine (phase 8)
+
+**Why.** The idea of the game is that a well-run clan goes very deep, to level 900–1000. Today it can't, for two reasons that are in the formulas, not in the clan:
+- **The difficulty stops growing at a value that is probably out of reach.** All the mechanics arrive by level 16 (river 7, collapses 10, darkness 13, gas 16) and every parameter reaches its maximum by level 28 (ladder distance at 15, sense radius 3 in the dark at 17, energy budget 85% at 19, rock and tunnels at 21, water at 22, gas at 26, unstable rock at 28). From there on every level is the same, but the exam requirement keeps climbing to 85% (from level 23), and both measured clans already stopped at level 12 with 57% required.
+- **The gold grows slower than the cost.** `50 · 1.2^(n−1)` is about 9,900 ♦ at level 30, 61,000 at 40, 380,000 at 50 (10⁸⁰ at 1000), while the income grows by 15% of the first level's per level. Even a perfect clan would stop around levels 35–45.
+
+**Decisions (made with the owner):**
+- **Pace:** a well-run clan reaches level 1000 in **a few hours** at the normal pace (4 generations per second). As a budget: about 3 hours ≈ 43,000 generations, about 40 generations per level on average.
+- **After the teaching levels, bands that cycle.** The first levels keep teaching the mechanics one at a time. Then come bands of levels with a theme (for example flooded, collapsing, dark, gassy, mixed): at the start of a band a short wall while the clan adapts, then fast levels. Variety without difficulty that grows forever.
+- **Gold is a light brake:** cost and income grow at the same rate, so a skilled clan almost always has the gold to descend; gold matters above all for the shop.
+- **Rebirth stays postponed** (§11.13): first the curve from 1 to 1000, measured; rebirth is designed afterwards, by playing.
+- **Measured, not guessed:** the requirement and the plateau of the teaching levels are set from what a clan actually reaches (step 8.1), and the curve is checked with full descents (8.4). The change alters what shop items are worth, so `RULES_VERSION` is bumped.
+
+**The ceiling (8.1).** A clan with everything from the shop (200 dwarves, 6 maps, 32 neurons and a second layer, every sense, pickaxe and rations), infinite gold, going down from level 1 to 30 with a fixed **150 generations per level** whatever the exam says; at levels 12, 20 and 30 a copy trains 1000 generations more. Clan seed 1, exam = the best 10 on the 8 exam variants (80 attempts), "recent" = mean of the last 6 exams (30 generations).
+
+| Levels | What is new | Best exam | Recent | Requirement today |
+|---|---|---|---|---|
+| 1 | | 53% | 45% | 30% |
+| 2–6 | | 86–98% | 80–91% | 33–43% |
+| 7–9 | river | 53–61% | 46–53% | 45–50% |
+| 10–12 | collapses | 26–38% | 20–28% | 53–57% |
+| 13–16 | darkness, then gas | 33–49% | 27–39% | 60–68% |
+| 17–30 | the parameters reach their maximum by 28 | 23–41% (59% at 29) | 12–29% (54% at 29) | 70–85% |
+
+Training longer: at level 12, +1000 generations take the best exam from 26% to 51% (recent 20% → 39%): slow but still rising. At level 20, +1000 generations: best 24% → 29%, recent stays at 12–20%. At level 30, +1000: best 30%, recent 18–21%, flat. A single exam on 8 fixed variants is noisy: one level's variants can be easy (59% at 29) or hard (24% at 28).
+
+What it says: **from level 10 on, a fully equipped and trained clan reaches about 20–40%, and at full difficulty (17+) it stops at about 20–30% however long it trains.** The requirement of today (53–85%) is out of reach there: the curve is blocked by the formulas, not by gold or speed. Each mechanic halves the rate (river: 90% → 50%; collapses: 50% → 25%), and the tightening of the energy budget keeps it low between mechanics.
+
+**The teaching levels (8.2).** What changed (`levels.ts`, `clan.ts`, `RULES_VERSION` 4):
+- **The tightening stops at level 7** (`TIGHTEN_UNTIL`): tunnels, rock, food, ladder distance (16 cells) and energy budget (the best path costs 42–62% of the starting energy) stay as on level 7 from there on.
+- **Each mechanic grows for 3 levels after it appears and then stays as it is** (`MECHANIC_RAMP`): water 4% → 5.2% (levels 7–10), unstable rock 1.5% → 2.1% (10–13), gas 25% → 31% (16–19); in the dark the senses shrink to 7, 6, 5 cells (13–15) and stop there (they used to go down to 3). From level 19 every level has the same parameters: only the layout changes.
+- **The requirement stops at 45%** (`MAX_REQUIRED_RATE`, reached at level 7), below the ~60% target with a margin.
+- **The exam uses 16 variants** instead of 8 (160 attempts): with 8, the same clan on the same parameters swung by about 10 points from one level to the next only because of which maps came out.
+- **The cost grows like the income:** `50 · (1 + 0.15·(n−1))` (halved with the bands).
+
+Two iterations, both with `npm run delve -- --generations 6000 --buy council` (clan seed 1) and the ceiling script of 8.1:
+- **Tightening up to level 9:** the clan reached level 21; walls at 7 (669 generations), 10 (1354), 11 (2624), 13 (494), then levels 14–20 in 4 generations each, then stuck at 21 (exam 39%). On the settled parameters (levels 19–24) the ceiling script gave 33–51%: the requirement of 45% was too close.
+- **Tightening up to level 7 (kept):** the clan reached **level 78** in 6000 generations.
+
+| Levels | What is new | Generations (tightening up to 7) |
+|---|---|---|
+| 1–6 | | 215 in all |
+| 7 | river | 669 |
+| 8–9 | | 13 |
+| 10–11 | collapses | 804 + 1394 |
+| 12 | | 4 |
+| 13 | darkness | 1439 |
+| 14–19 | gas at 16 | 334 (139 at 17, 179 at 19) |
+| 20–77 | nothing: same parameters | 995 in all: 4–9 per level, a few stops of 34–94, one of 389 (level 73) |
+| 78 | | not passed in the last 100 generations (exam 38%) |
+
+About 20 minutes at the normal pace to level 20, then about a level every 5 generations (the exam comes every 5): 58 levels in about 4 minutes. The occasional stops come from levels whose exam maps are harder than average.
+
+**Learning or guards?** The trained clan (generation 6000, level 78) against a clan with exactly the same purchases (same network shape, senses, tools, 200 dwarves) but untrained brains, same procedure for both (the best 10 by 6 training variants, then the 16 exam variants): level 20: 48% against 1%; level 30: 58% against 0%; level 50: 49% against 1% (every dwarf of the trained clan: 47%, 59%, 45%; the clan is one lineage, so its dwarves are alike). The guards keep the bar still; reaching it is all learning. The ceiling script (150 generations per level) underestimated the deep levels (29–47%): the clan of the real descent, trained longer on the walls, does better, so the descent is the measure that counts.
+
+**What is left:** from level 19 the mine no longer changes, so after the teaching walls the descent to 1000 would be a long walk without challenges. That is what the bands are for (8.3).
+
+**The bands (8.3), in progress.** After level 19 the mine is cut into bands of 25 levels (`BAND_LEVELS`). Each band has a theme, and the five themes come in turn: the Flooded Deeps, the Shaking Halls, the Blind Depths, the Gas Vents, the Narrow Seams. Each time the themes come round they are 25% stronger (`CYCLE_STEP`), up to a cap (`MAX_CYCLE_STRENGTH`). Two changes came with them:
+- **The exam rotates its maps.** Every exam uses 16 new variants (`round · 16 + v`). On 16 fixed maps level 43 stayed a wall for 9,300 generations: the clan had to beat those maps, not the level.
+- **The cost is halved:** `25 · (1 + 0.15·(n−1))`. At 50, the clan was waiting for gold on 636 of 864 levels.
+
+Every iteration was measured with `npm run delve -- --generations 20000 --buy council` (clan seed 1; the first one with 15,000). The pace budget is about 43,000 generations to level 1000 (3 hours at 4 generations per second):
+
+| Iteration | Themes | Result |
+|---|---|---|
+| 1 | mild (water +5%, unstable +1%, …), cap ×1.5, the theme grows over 3 levels | level 864 in 15,000; no walls: 13–15 generations a level, paced by gold |
+| 2 | the same ×3 | level 302 in 20,000: the Shaking Halls are a near-permanent wall (4,705, then 4,325, then over 5,548 generations); the other four themes make no wall at all (lantern and keen nose cancel the dark, the canary cancels the gas) |
+| 3 | each theme pushes where the purchases don't reach: 1–2 fords; milder collapses; senses capped at 4 cells whatever was bought; gas in 70% of the tunnels at twice the cost; dearer path and less food | level 1742 in 20,000, level 1000 at generation 13,515 (about 56 minutes at the normal pace): too fast. Bands cost 100–800 generations, but the wall is not at the start; the Gas Vents cost 4 generations a level (the least possible); from the third cycle a band costs 150–300 |
+
+Why iteration 3 had no walls at the band starts: the theme grew over the first 3 levels of the band, so the first level was often the easiest. The bands got easier going down because the clan had learned the five themes in the first cycle, and the cap ×1.5 was reached in the third. The gas stood only in the tunnels: the dwarves dug around it, and the canary showed them where it was.
+
+Iteration 4:
+- **The theme is at full strength from the band's first level** (no ramp).
+- **The cap is ×2,** reached at cycle 4 (level 520). Growing for ever is not possible: past a point the levels stop being solvable.
+- **The Gas Vents also fill a quarter of the dirt** (`gasInDirt`, half at ×2), around the gas in the tunnels, so the gas can't be dug around: about 230 gas cells of 1,200 at level 95 instead of 50 at level 19.
+
+At their strongest every theme is solvable: 60 variants per theme at ×1 and at ×2, with no failures. The best path costs 50–53 energy (65–72 in the Narrow Seams).
+
+Result of iteration 4: **level 1171** in 20,000 generations, and level 1000 at generation 17,685 (about 74 minutes at the normal pace, against a budget of about 43,000). Generations per band, by theme:
+
+| Theme | Cycle 0 | Cycles 1–8 |
+|---|---|---|
+| Flooded Deeps | 850 (284 on the first level) | 145–270 |
+| Shaking Halls | 570 | 470–1295 |
+| Blind Depths | 425 | 175–280 |
+| Gas Vents | 110 | 100–110 (4 a level: the exam passes at once) |
+| Narrow Seams | 575 | 270–605 |
+
+The wall at a band's start shows only once: level 20, the first band, 284 generations. After that, a band's first level costs about the same as the others: the clan has learned every theme in the first cycle, and a theme coming back is not new. Cycles 1–8 do not get harder, so the cap ×2 does not slow the descent. The Shaking Halls are the only theme that stays expensive, through scattered stops (up to 324 generations), not through a wall at the start. The gas in the dirt changed nothing: the Gas Vents are still the easiest band.
+
+**Why the levels opened so fast: the exam was a lottery.** The trained clan of iteration 4 (level 1171) was put on band entrances with the theme at ×3.5, training until an exam reached each threshold. A single exam swings by ±20 points around the clan's real rate, because every exam has 16 new maps. On the Flooded Deeps the clan reached 68% at generation 15, while the mean of its last 20 exams was 43%. On the deep levels the clan's real rate settles around 42–48%, right at the requirement of 45%, so a level opened on the first lucky exam. Raising the theme's strength or the threshold made no controllable wall either: the clan passed by luck, or the wall became permanent (the Shaking Halls at ×3.5: mean 21%, no pass in 1000 generations).
+
+**Iteration 5: the mean of 4 exams, and entrances** (decided with the owner):
+- **The descent is decided on the mean of the level's last 4 exams** (`EXAM_WINDOW`, 640 attempts), not on one. Every level costs at least 20 generations.
+- **The band's first level is its entrance:** the theme is stronger there (+1.5 at first). The other levels of the band keep the cycle's strength.
+- **Levers that keep growing up to the strongest entrance:** a single ford from strength 3; senses down to 2 cells; gas draining 3 + 6·s a tick (×8 the gas cost halved a trained clan's arrivals, ×2 did nothing); the narrow path up to 92% of the energy; unstable rock +2% per unit of strength (at +3% the strongest entrance was permanent).
+
+With the mean of 4 exams, the trained clan's real rate is about 50–53% on every theme. Reaching a mean of 45% took 20–80 generations on most entrances; on the Shaking Halls entrance at ×3.5, more than 400.
+
+The full descent (30,000 generations, stopped at generation 17,191 when the session ended) reached **level 420**:
+
+| | Generations |
+|---|---|
+| level 20 / 100 / 200 / 300 / 400 | 2,725 / 9,085 / 11,520 / 13,860 / 16,195 |
+| Teaching walls | 620 (level 7), 895 (10), about 200 (11, 12) |
+| Shaking Halls entrances | **3,145** (cycle 0), 95, 255, still on it after 586 (cycle 3) |
+| Other entrances | 20–180, about the cost of an ordinary level from the second cycle |
+| Ordinary band levels | mostly 20, the minimum; a few 30–75 |
+
+The pace is now set by the minimum of 20 generations per level: about 24 generations per level from level 100 on, which projects level 1000 at about 31,000 generations (about 2 hours at the normal pace). The wall at a band's entrance appears only on the Shaking Halls: a trained clan adapts to the other themes in a few dozen generations, at any strength.
+
+**Iteration 6: entrance strength per theme.** The entrance's extra strength is +2 for flooded, dark, gassy and narrow (×3 at first, ×4 at the cap) and +1 for the Shaking Halls (`ENTRANCE_EXTRA`). Every entrance is solvable in 60 variants out of 60.
+
+The full descent (40,000 generations, 156 ms each on 11 workers, 1 h 44 min) reached **level 957**:
+
+| | Generations |
+|---|---|
+| level 20 / 100 / 200 / 400 / 500 / 700 / 900 | 2,725 / 7,385 / 9,825 / 16,380 / 20,060 / 30,410 / 38,005 |
+| Level 1000 (projected, about 38 a level) | about 41,500 (about 2 h 50 min at the normal pace) |
+| Teaching walls | 620 (level 7), 895 (10), about 200 (11, 12) |
+
+Entrances by theme, cycles 0 to 7:
+
+| Theme | Entrance (cycle 0, 1, 2…) | Band total |
+|---|---|---|
+| Flooded Deeps | 199, then 19–44 | 495–1,395 |
+| Shaking Halls | **1,114**, 19, 339, 564, **1,049**, 274, 99, 129 | 650–2,820 |
+| Blind Depths | 19–139 | 750–1,185 |
+| Gas Vents | 19–129 | 475–585 (every ordinary level at the minimum) |
+| Narrow Seams | 124, 154, 414, 19, **859**, 529, 329 | 645–2,235 |
+
+Compared with iteration 5, the Shaking Halls wall at cycle 0 fell from 3,145 to 1,114 generations, and the cap cycle (4) is the hardest for the Shaking Halls and the Narrow Seams, about 4 minutes at the normal pace. The pace is close to the target: level 1000 at about 41,500 generations against 43,000. Two themes still have no wall: the Flooded Deeps after cycle 0 and the Gas Vents, whose every ordinary level costs the minimum of 20 generations.
+
+**Why two themes made no wall.** A theme made harder only by more of the same is nothing new to learn. The trained clan (level 957) still reached the ladder 61% of the time on an ordinary Gas Vents level: the gas lay in pockets the canary showed, and every path could go round them. The Flooded Deeps only added water and took fords away from the one river the clan crosses on every level; drowning is its main failure on every theme (16–52% of the runs), so the flood was more of a familiar problem. The owner's rule: the pace is only a guide; what matters is that every band is a challenge with something to learn.
+
+**Snapshots.** Measuring a deep band used to mean a descent of hours. `npm run snapshot` saves a clan's brains, purchases and gold without its story (history, chronicle, hall of fame), and `npm run delve -- --load <snapshot> --level <n>` puts it straight on any level (`Clan.moveTo`: the exams start over, the brains stay). `snapshots/deep-clan.json` is the iteration 6 clan at level 957 (200 dwarves, every purchase).
+
+**Iteration 7, set aside: a gas belt and two rivers.** A strip of gas from edge to edge with a few thin gaps, and a second river, so the two themes would have something new to learn. Measured from the snapshot, the belt was no wall either: the trained clan passed the cap entrance in 30 generations and the ordinary levels at 72%. The owner then pointed at the cause under all the themes: **the ladder was always near the start.** From level 7 it was 12–18 cells away (rows 13–19 of 30), and the best path never needed food: the generator put the ladder where it cost at most 62–72% of the starting energy, so the 9–13 mushrooms on a map only made up for mistakes. Variety in the maps comes before new rules; the belt and the second river were taken out.
+
+**Iteration 8: hunger, the far ladders** (decided with the owner: a new teaching mechanic):
+- **From level 4 the dwarves set out hungrier:** 90 energy, then 80, 70, and 60 from level 7 (a mushroom is still 30). On a 40×30 map, 100 energy reached almost everything: only 0–8% of the cells below row 10 cost more than 100 to reach, so far ladders would have been rare. At 60, half of them do.
+- **A share of the ladders is beyond the starting energy** (`farShare`, 30% at level 4, 50% from level 7): the cheapest path without eating costs at least the starting energy (×1.3 from level 7). The generator checks such a ladder with a route that eats at most 3 mushrooms (`MAX_MEALS`) and still arrives with 10 energy (`chooseFarLadder`): for each mushroom, the most energy a route of 1, 2, 3 meals can have on eating it, never eating one twice, each leg kept off the other mushrooms. The search is cautious (it counts no meal eaten by chance and pays again for cells already dug), and a perfect dwarf walking the route reaches the ladder in every variant measured.
+- **The other ladders are placed as before,** with the budget as a share of the hungrier start, so they are nearer. Below the river a normal ladder often doesn't fit in 60 energy; then the same map gets a far ladder.
+- A fix on the way: digging from inside gas or water pays the gas or the water for the digging tick too, and the energy search did not count it. With the slack of the old ladders it didn't matter; on the long routes to far ladders a perfect dwarf died of it.
+
+Over 60 variants per level (`chooseFarLadder` costs 2–8 ms per variant):
+
+| Levels | Far ladders | Meals on the route | Ladder distance (min/median/max) |
+|---|---|---|---|
+| 1–3 | none | – | 6–12, as before |
+| 4–6 | 18–42% | 1.1–1.4 | 7 / 13–16 / 32 |
+| 7–19 | 70–87% | 2.0–2.1 | 12 / 22–25 / 32 |
+| bands | 40–97% (Narrow Seams 40–52%, Flooded Deeps and Gas Vents 93–97%) | 1.9–2.5 | 11 / 18–25 / 32 |
+
+The clan of the snapshot (trained with 100 energy, 120 with its rations) fell from 53–64% to 9–46% of arrivals on the deep levels: it has to learn again, and most of its failures are now energy and drowning.
+
+Measured with the council:
+
+| | Iteration 6 | Iteration 8 (hunger) |
+|---|---|---|
+| Fresh clan, generations per level 1–6 | 99, 19, 109, 29, 39, 54 | 99, 19, 109, 34, 64, 174 |
+| Level 7 (water; hunger at 60) | 619 | **2,054** |
+| Levels 8, 9 | 39, 24 | **829, 829** |
+| Level 10 (collapses) | 894 | still on it after 3,780 (exams 16–47%, about 28% on average, 45% needed) |
+| Snapshot clan on the Gas Vents entrance at the cap (845) | 20–60 | still on it after 2,000 (last exam 7%), though its training arrivals rose 6% → 22% and the exhausted fell 81% → 39% |
+
+Hunger is a real challenge and the clans learn it, but too slowly: full hunger (60) arrives on level 7 together with the river, every teaching level after it is a wall, and on the strongest band entrances it adds to the theme until the level is out of reach.
+
+**Iteration 9: softer hunger.** The starting energy stops at 70 (90, 80, 70 on levels 4–6, before the river); far ladders from level 6 (50%), their path without eating at least 1.2 × the starting energy; the guaranteed route keeps 20 energy at the ladder instead of 10 (`FAR_MARGIN`), so it eats 2–2.6 mushrooms. Every variant measured is solvable and a perfect dwarf walks it to the ladder.
+
+| | Iteration 8 | Iteration 9 |
+|---|---|---|
+| Fresh clan, levels 1–6 | 99, 19, 109, 34, 64, 174 | 99, 19, 109, 34, 64, 199 |
+| Level 7 (water) | 2,054 | **1,369** |
+| Levels 8, 9 | 829, 829 | **79, 219** |
+| Level 10 (collapses) | not passed after 3,780 | not passed after 5,800 (last exam 38%, 45% needed) |
+| Snapshot clan, 1,000 generations on the cap entrances | – | not passed: Gas Vents 845 (last exam 11%, training arrivals 8% → 25%), Flooded Deeps 895 (29%, 20% → 36%), Shaking Halls 920 (17%, 26% → 42%) |
+
+Softer hunger halved the wall of level 7 and made levels 8–9 short again, but level 10 (hunger with collapses) is still a wall the fresh clan does not pass, and the band entrances tuned for the old ladders are now too strong on top of hunger.
+
+**Development paused here (2 December 2026)** by the owner's choice. State of the code: hunger (iteration 9) is in, the themes are those of iteration 6, `RULES_VERSION` is 4. What the next step would have been: make level 10 passable (the requirement on hungry levels, or fewer far ladders where collapses arrive), then retune the band entrances (`ENTRANCE_EXTRA`) on top of hunger, measuring from `snapshots/deep-clan.json` (made under iteration 6 rules: a fresh snapshot under the hunger rules would be a better start).
+
